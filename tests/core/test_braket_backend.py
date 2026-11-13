@@ -109,7 +109,9 @@ class TestCapabilities:
     def test_a_circuit_wider_than_sv1_is_refused_before_any_task(self):
         arn = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
         config = BraketConfig(device_arn=arn, s3_bucket="unused")
-        with pytest.raises(ValueError, match="needs 35 qubits; provider supports 34"):
+        with pytest.raises(
+            ValueError, match="needs 35 qubits; provider 'braket' supports 34"
+        ):
             circuit = Circuit(assemble([AngleEncoding(35)]), all_z(35), config, "numpy")
             circuit(np.zeros(0), np.zeros(35))
 

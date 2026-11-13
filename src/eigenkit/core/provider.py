@@ -556,7 +556,41 @@ def without_barriers(circuit: CircuitSpec, capabilities: Capabilities) -> Circui
     return replace(circuit, gates=tuple(g for g in circuit.gates if g.name != "Barrier"))
 
 
-def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
+def _loaded_providers_declaring(gate_names: frozenset[str]) -> list[str]:
+    """Return the names of the loaded providers that declare every gate in `gate_names`.
+
+    Only providers that are already built are asked: reading `capabilities` on
+    one imports nothing and runs nothing. A name that is still lazy has no
+    capabilities to read until its package is imported, and an error message
+    imports no package, so such a name is left out. The registry is the only
+    source, so a custom or re-registered name is judged by the provider it now
+    refers to.
+
+    Args:
+        gate_names: The gate names that the selected provider rejected.
+
+    Returns:
+        The names, sorted.
+    """
+    names = []
+    for name, provider in _REGISTRY.items():
+        try:
+            covers = gate_names <= provider.capabilities.supported_gates
+        except Exception:
+            # A third-party provider whose `capabilities` fails must not
+            # replace the error that is being reported.
+            continue
+        if covers:
+            names.append(name)
+    return sorted(names)
+
+
+def validate_circuit(
+    circuit: CircuitSpec,
+    capabilities: Capabilities,
+    *,
+    provider_name: str | None = None,
+) -> None:
     """Raise a `ValueError` if the circuit cannot run on the provider.
 
     The message says clearly why: the circuit uses a gate, or the adjoint of a
@@ -566,10 +600,21 @@ def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
     must be no wider than `max_channel_qubits`. A `Measure` must act on one qubit
     and hold the index of its classical bit, and a `Reset` must act on one qubit.
 
+    For an unsupported gate, the message also lists the loaded providers that
+    declare every rejected gate. That list compares gate names only: it does not
+    check the qubit limit, the adjoint gates, shots, gradients or precision of
+    those providers, and the provider is never changed for you. A provider that
+    is registered but not loaded yet is not listed, because this function
+    imports nothing.
+
     Args:
         circuit (CircuitSpec): The circuit to check.
         capabilities (Capabilities): What the provider says it supports.
+        provider_name (str | None): The name of the provider that
+            `capabilities` belongs to, used in the messages. Default: `None`,
+            which leaves the provider unnamed.
     """
+    who = "provider" if provider_name is None else f"provider '{provider_name}'"
     for gate in circuit.gates:
         if gate.name == "Channel":
             _check_channel(gate)
@@ -581,9 +626,15 @@ def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
             _check_barrier(gate)
     unsupported = {gate.name for gate in circuit.gates} - capabilities.supported_gates
     if unsupported:
+        declaring = _loaded_providers_declaring(frozenset(unsupported))
         raise ValueError(
-            f"gates {sorted(unsupported)} not supported by provider "
+            f"gates {sorted(unsupported)} not supported by {who} "
             f"(supported: {sorted(capabilities.supported_gates)})"
+            + (
+                f". Loaded providers that declare these gates: {declaring}."
+                if declaring
+                else ""
+            )
             + (_MATRIX_HINT if "QubitUnitary" in unsupported else "")
             + (_CHANNEL_HINT if "Channel" in unsupported else "")
             + (_MEASURE_HINT if "Measure" in unsupported else "")
@@ -596,7 +647,7 @@ def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
     ]
     if wide:
         raise ValueError(
-            f"QubitUnitary on {max(wide)} qubits not supported by provider, which "
+            f"QubitUnitary on {max(wide)} qubits not supported by {who}, which "
             f"runs matrices on at most {limit} qubits." + _MATRIX_HINT
         )
     channel_limit = capabilities.max_channel_qubits
@@ -609,7 +660,7 @@ def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
     ]
     if wide:
         raise ValueError(
-            f"Channel on {max(wide)} qubits not supported by provider, which runs "
+            f"Channel on {max(wide)} qubits not supported by {who}, which runs "
             f"channels on at most {channel_limit} qubits. Split the channel into "
             "narrower ones, or use provider='numpy' or "
             "QiskitAerConfig(method='density_matrix')."
@@ -626,11 +677,11 @@ def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
     }
     if unsupported_adjoint:
         raise ValueError(
-            f"adjoint of gates {sorted(unsupported_adjoint)} not supported by provider"
+            f"adjoint of gates {sorted(unsupported_adjoint)} not supported by {who}"
         )
     if capabilities.max_qubits is not None and circuit.n_qubits > capabilities.max_qubits:
         raise ValueError(
-            f"circuit needs {circuit.n_qubits} qubits; provider supports "
+            f"circuit needs {circuit.n_qubits} qubits; {who} supports "
             f"{capabilities.max_qubits}"
         )
 

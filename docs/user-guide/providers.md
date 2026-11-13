@@ -43,6 +43,28 @@ A name that the library does not know at all raises a `KeyError` instead, and li
 the names that it knows. These are two different problems, and the two messages keep
 them apart.
 
+A circuit that uses a gate the selected provider does not run is rejected when the
+circuit is built, with a `ValueError` that names the provider and lists the loaded
+providers that declare every rejected gate:
+
+```text
+ValueError: gates ['AmplitudeEncoding'] not supported by provider 'qsim'
+(supported: [...]). Loaded providers that declare these gates: ['numpy'].
+```
+
+The list is a hint, and it is read as follows:
+
+- It compares gate names only. A listed provider can still reject the circuit for its
+  number of qubits or for the adjoint of a gate, and it can differ in precision,
+  gradient method and shots.
+- Only providers that are already loaded are listed. The capabilities of a provider are
+  not known until its package is imported, and an error message imports nothing. So a
+  provider that is registered but not used yet in the process is left out, and the list
+  can be shorter than the set of providers that would run the circuit.
+- A name passed to `register()` is checked like a built-in one, and a name registered
+  again is judged by the provider that it now refers to.
+- Nothing is switched or installed. To use another provider, pass it as `provider=`.
+
 ## What "faster" is measured against
 
 When these docs call a backend *fast* or *faster* without naming a baseline, the

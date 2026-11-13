@@ -218,7 +218,11 @@ class Circuit:
         # A provider that does not list `Barrier` runs the circuit without them;
         # `self.spec` keeps them, for drawing and saving.
         runnable = without_barriers(spec, self.provider.capabilities)
-        validate_circuit(runnable, self.provider.capabilities)
+        validate_circuit(
+            runnable,
+            self.provider.capabilities,
+            provider_name=getattr(self.provider, "name", None),
+        )
         # Compile once; reuse for every call.
         self.compiled: CompiledCircuit = self.provider.compile(runnable, observable_list)
         # Decide jacobian dispatch up front. Naive parameter-shift is only

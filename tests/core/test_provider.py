@@ -131,6 +131,25 @@ class TestValidation:
             capabilities,
         )
 
+    def test_a_controlled_matrix_is_refused_by_its_target_count(self):
+        def controlled(n_controls: int, n_targets: int) -> CircuitSpec:
+            qubits = tuple(range(n_controls + n_targets))
+            data = (np.eye(2**n_targets), None)
+            gate = Gate("ControlledQubitUnitary", qubits, (), data=data)
+            return CircuitSpec(len(qubits), 0, 0, (gate,))
+
+        gates = frozenset({"ControlledQubitUnitary"})
+        limited = Capabilities(gates, False, False, max_controlled_matrix_qubits=2)
+        with pytest.raises(
+            ValueError,
+            match="ControlledQubitUnitary on 3 target qubits not supported by "
+            "provider 'p', which runs controlled matrices on at most 2 target qubits",
+        ):
+            validate_circuit(controlled(1, 3), limited, provider_name="p")
+        validate_circuit(controlled(1, 2), limited)  # at the limit
+        validate_circuit(controlled(4, 2), limited)  # the controls are not counted
+        validate_circuit(controlled(1, 3), Capabilities(gates, False, False))  # no limit
+
     @pytest.mark.parametrize(
         "gate",
         [

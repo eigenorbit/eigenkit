@@ -159,6 +159,9 @@ class Capabilities:
             qubits. `None` means no limit.
         max_channel_qubits: The widest `Channel` that the backend runs, in qubits.
             `None` means no limit.
+        max_controlled_matrix_qubits: The widest matrix of a
+            `ControlledQubitUnitary` that the backend runs, in target qubits. The
+            controls are not counted. `None` means no limit.
     """
 
     supported_gates: frozenset[str]
@@ -170,6 +173,7 @@ class Capabilities:
     supports_provider_shots: bool = False
     max_matrix_qubits: int | None = None
     max_channel_qubits: int | None = None
+    max_controlled_matrix_qubits: int | None = None
 
 
 # ---- compiled handle ----
@@ -599,6 +603,8 @@ def validate_circuit(
     trace-preserving channel on its qubits, it must read no weight or input, and it
     must be no wider than `max_channel_qubits`. A `Measure` must act on one qubit
     and hold the index of its classical bit, and a `Reset` must act on one qubit.
+    The matrix of a `ControlledQubitUnitary` must act on no more than
+    `max_controlled_matrix_qubits` target qubits.
 
     For an unsupported gate, the message also lists the loaded providers that
     declare every rejected gate. That list compares gate names only: it does not
@@ -650,6 +656,24 @@ def validate_circuit(
             f"QubitUnitary on {max(wide)} qubits not supported by {who}, which "
             f"runs matrices on at most {limit} qubits." + _MATRIX_HINT
         )
+    controlled_limit = capabilities.max_controlled_matrix_qubits
+    if controlled_limit is not None:
+        # The matrix in `data[0]` has 2**k rows for k target qubits. The other
+        # qubits of the gate are its controls, which the limit does not count.
+        widest = max(
+            (
+                len(gate.data[0]).bit_length() - 1
+                for gate in circuit.gates
+                if gate.name == "ControlledQubitUnitary"
+            ),
+            default=0,
+        )
+        if widest > controlled_limit:
+            raise ValueError(
+                f"ControlledQubitUnitary on {widest} target qubits not supported by "
+                f"{who}, which runs controlled matrices on at most "
+                f"{controlled_limit} target qubits. The controls are not counted."
+            )
     channel_limit = capabilities.max_channel_qubits
     wide = [
         len(gate.qubits)

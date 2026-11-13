@@ -248,9 +248,10 @@ Backend-specific details to notice:
   `cirq.Circuit` with sympy symbols, and each call resolves and runs. It is
   **single-precision (fp32)** — the pip wheel ships no fp64 build — so values
   carry ~1e-6 accumulation error and it does not pass a 1e-9 parity gate; the
-  parity tests check it at 1e-4. The data-carrying primitives
-  (`AmplitudeEncoding`, `QubitUnitary`, `ControlledQubitUnitary`) are rejected
-  up front.
+  parity tests check it at 1e-4. `QubitUnitary` (at most 6 qubits) and
+  `ControlledQubitUnitary` (at most 4 target qubits) are lowered to
+  `cirq.MatrixGate`, controlled with the gate's control values; a wider matrix
+  and `AmplitudeEncoding` are rejected up front.
 - **Qulacs** is a fast C++ statevector simulator with a *native adjoint
   gradient* (`ParametricQuantumCircuit.backprop`), so it advertises
   `gradient_method="adjoint"` (like the numpy sim) rather than parameter-shift.
@@ -790,7 +791,7 @@ pyproject.toml
 | CUDA-Q | opt-in | parameter-shift | Optional `cudaq` dependency. `Sum` and `Multiply` over symbolic refs are not supported (cudaq `QuakeValue` arithmetic is restricted). |
 | Qulacs | lazy (`"qulacs"`) | adjoint | Fast C++ statevector sim. Native reverse-mode gradient via `backprop`; full gate set; the `qulacs` extra. |
 | TensorCircuit | lazy (`"tensorcircuit"`) | adjoint (`jax.jacrev`) | Tensor-network sim via tensorcircuit-ng on JAX, vectorised with `jax.vmap` and `jax.jit`-compiled. Runs `QubitUnitary` on any number of qubits. Exact contraction, so a constant factor rather than sub-exponential reach; best on reused/amortised workloads. The `tensorcircuit` extra. |
-| qsim | lazy (`"qsim"`) | parameter-shift | Google's qsim via the `qsimcirq` Cirq bridge. **Single-precision (fp32)** — fast, ~1e-6 residual, so it does not pass a 1e-9 parity gate. Runs `QubitUnitary` on at most 6 qubits. The `qsim` extra. |
+| qsim | lazy (`"qsim"`) | parameter-shift | Google's qsim via the `qsimcirq` Cirq bridge. **Single-precision (fp32)** — fast, ~1e-6 residual, so it does not pass a 1e-9 parity gate. Runs `QubitUnitary` on at most 6 qubits and `ControlledQubitUnitary` on at most 4 target qubits. The `qsim` extra. |
 
 Braket, Qiskit Runtime and IQM support async dispatch via
 `circuit.submit(weights, inputs) -> JobHandle` on the numpy `Circuit`

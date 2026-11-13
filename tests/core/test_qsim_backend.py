@@ -2,7 +2,8 @@
 
 qsim is **single precision (fp32)**, so parity against the numpy fp64 reference is checked at a
 relaxed ~1e-4 tolerance — tight enough to catch a real translation/endianness bug, loose enough to
-pass fp32 accumulation error. The tolerance is the point: qsim trades precision for speed.
+pass fp32 accumulation error. The tolerance is the point: qsim trades precision for speed. The
+matrix-gate circuits are small enough to be held to 1e-6.
 
 Unlike the Aer backend (which reuses the Qiskit backend's proven IR translation), the Cirq lowering
 here is hand-written, so the gate table and the parameter-expression translation each get their own
@@ -26,7 +27,10 @@ from eigenkit.core.backends.qsim_backend import (  # noqa: E402
     QsimConfig,
 )
 from eigenkit.core.blocks import (  # noqa: E402
+    AmplitudeEncoding,
     AngleEncoding,
+    ControlledUnitaryBlock,
+    QubitUnitary,
     Reuploading,
     StrongVariational,
     assemble,
@@ -34,7 +38,7 @@ from eigenkit.core.blocks import (  # noqa: E402
 from eigenkit.core.builder import CircuitBuilder  # noqa: E402
 from eigenkit.core.circuit import Circuit  # noqa: E402
 from eigenkit.core.ir import (  # noqa: E402
-    DATA_GATES,
+    ALL_GATES,
     CircuitSpec,
     Constant,
     Gate,
@@ -44,6 +48,7 @@ from eigenkit.core.ir import (  # noqa: E402
     Scale,
     Sum,
     WeightRef,
+    adjoint,
 )
 from eigenkit.core.observables import Z, all_z, from_string  # noqa: E402
 from eigenkit.core.provider import get, register  # noqa: E402
@@ -55,6 +60,12 @@ FP32_TOL = 1e-4
 # Parameter-shift differences two fp32 evaluations, so gradients carry roughly twice the forward
 # residual. Still four orders of magnitude below a real translation bug.
 GRAD_TOL = 5e-4
+# The matrix-gate circuits below are small: about two dozen gates at most, on at most seven
+# qubits. Each fp32 gate application rounds at about 6e-8 relative, so these stay near 1e-7;
+# 1e-6 leaves headroom without hiding a wrong wire order or control value, either of which is
+# an O(1) error.
+MATRIX_TOL = 1e-6
+MATRIX_GRAD_TOL = 2e-6
 
 
 @pytest.fixture(autouse=True)
@@ -270,17 +281,14 @@ class TestCapabilities:
     def test_parameter_shift_gradient_method(self):
         assert QsimBackend().gradient_method == "parameter_shift"
 
-    def test_supported_gates_are_all_but_data_gates(self):
-        """qsim lowers the full circuit-algebra gate set and QubitUnitary on up to 6 qubits;
-        the other data-carrying primitives (AmplitudeEncoding, ControlledQubitUnitary) are out
-        of scope."""
+    def test_supported_gates_are_all_but_amplitude_encoding(self):
+        """qsim lowers every gate except AmplitudeEncoding, which is state preparation rather
+        than a matrix that Cirq takes as a gate. Its matrices have a width limit: 6 qubits for
+        a QubitUnitary, 4 target qubits for a ControlledQubitUnitary."""
         caps = QsimBackend().capabilities
-        assert caps.supported_gates & DATA_GATES == {"QubitUnitary"}
+        assert caps.supported_gates == ALL_GATES - {"AmplitudeEncoding"}
         assert caps.max_matrix_qubits == 6
-        for name in ("RX", "RY", "RZ", "H", "X", "Z", "S", "Sdg", "CNOT", "SWAP"):
-            assert name in caps.supported_gates
-        for name in ("PhaseShift", "CRY", "CPHASE", "MCZ", "MCX"):
-            assert name in caps.supported_gates
+        assert caps.max_controlled_matrix_qubits == 4
 
     def test_gate_table_covers_every_advertised_gate(self):
         """Guard against the capability set and the lowering drifting apart: anything advertised
@@ -298,8 +306,6 @@ class TestCapabilities:
     def test_qubit_unitary_matches_numpy(self):
         # A dense matrix on the wires (2, 0, 1): a wrong bit order changes the values.
         from scipy.stats import unitary_group
-
-        from eigenkit.core.blocks import QubitUnitary
 
         U = unitary_group.rvs(8, random_state=4)
         spec = assemble([AngleEncoding(in_features=3), QubitUnitary(U, wires=(2, 0, 1))])
@@ -320,10 +326,221 @@ class TestCapabilities:
         with pytest.raises(ValueError, match="at most 6 qubits.*steps=k"):
             Circuit(spec, all_z(7), "qsim", "numpy")
 
+    def test_wide_controlled_unitary_rejected_before_the_run(self):
+        """qsim runs a controlled matrix on at most 4 target qubits. A wider one fails in
+        validation, not inside qsim with a NotImplementedError."""
+        block = ControlledUnitaryBlock(
+            np.eye(32), control_wires=(0,), target_wires=(1, 2, 3, 4, 5)
+        )
+        with pytest.raises(
+            ValueError,
+            match="ControlledQubitUnitary on 5 target qubits not supported by "
+            "provider 'qsim'.*at most 4 target qubits",
+        ):
+            Circuit(assemble([block]), all_z(6), "qsim", "numpy")
+
+    def test_amplitude_encoding_rejected_with_clear_error(self):
+        """AmplitudeEncoding stays out of scope; ``validate_circuit`` must reject it up front
+        rather than letting the lowering raise a bare NotImplementedError mid-compile."""
+        spec = assemble([AmplitudeEncoding([0.6, 0.8], normalize=False)])
+        with pytest.raises(
+            ValueError, match="AmplitudeEncoding.*not supported by provider"
+        ):
+            Circuit(spec, all_z(1), "qsim", "numpy")
+
     def test_no_native_torch(self, ir):
         """qsim is not a differentiable-tensor library: no `run_torch` fast path."""
         compiled = QsimBackend().compile(ir, all_z(3))
         assert not hasattr(compiled, "run_torch")
+
+
+def _random_unitary(n_qubits: int, seed: int) -> np.ndarray:
+    """A dense complex unitary with no symmetry a wire or bit-order mix-up could hide behind."""
+    rng = np.random.RandomState(seed)
+    dim = 2**n_qubits
+    q, r = np.linalg.qr(rng.normal(size=(dim, dim)) + 1j * rng.normal(size=(dim, dim)))
+    return q * (np.diag(r) / np.abs(np.diag(r)))
+
+
+def _matrix_circuit(n_qubits: int, block) -> CircuitSpec:
+    """Trainable RY/RZ on every qubit, an entangling CNOT chain, then the matrix gate."""
+    qc = CircuitBuilder(n_qubits)
+    w = qc.add_weights(2 * n_qubits)
+    for q in range(n_qubits):
+        qc.ry(w[2 * q], q).rz(w[2 * q + 1], q)
+    for q in range(n_qubits - 1):
+        qc.cnot(q, q + 1)
+    return assemble([qc.to_block(), block])
+
+
+def _matrix_weights(spec: CircuitSpec) -> np.ndarray:
+    return np.random.RandomState(7).uniform(-np.pi, np.pi, spec.n_weights)
+
+
+_NO_INPUTS = np.zeros(0)
+
+MATRIX_CASES = {
+    "unitary-1q": (3, QubitUnitary(_random_unitary(1, 1), wires=(1,))),
+    "unitary-2q": (2, QubitUnitary(_random_unitary(2, 2), wires=(0, 1))),
+    "unitary-2q-reversed": (2, QubitUnitary(_random_unitary(2, 3), wires=(1, 0))),
+    "unitary-2q-nonadjacent": (4, QubitUnitary(_random_unitary(2, 4), wires=(3, 1))),
+    "unitary-3q-reordered": (4, QubitUnitary(_random_unitary(3, 5), wires=(2, 0, 3))),
+    "controlled-default": (
+        2,
+        ControlledUnitaryBlock(
+            _random_unitary(1, 6), control_wires=(0,), target_wires=(1,)
+        ),
+    ),
+    "controlled-target-before-control": (
+        3,
+        ControlledUnitaryBlock(
+            _random_unitary(1, 7), control_wires=(2,), target_wires=(0,)
+        ),
+    ),
+    "controlled-on-zero": (
+        2,
+        ControlledUnitaryBlock(
+            _random_unitary(1, 8),
+            control_wires=(0,),
+            target_wires=(1,),
+            control_values=(0,),
+        ),
+    ),
+    "controlled-mixed-2q-target": (
+        4,
+        ControlledUnitaryBlock(
+            _random_unitary(2, 9),
+            control_wires=(3, 0),
+            target_wires=(2, 1),
+            control_values=(1, 0),
+        ),
+    ),
+    "controlled-explicit-ones": (
+        3,
+        ControlledUnitaryBlock(
+            _random_unitary(1, 10),
+            control_wires=(0, 2),
+            target_wires=(1,),
+            control_values=(1, 1),
+        ),
+    ),
+}
+
+
+@pytest.fixture(params=list(MATRIX_CASES))
+def matrix_spec(request):
+    n_qubits, block = MATRIX_CASES[request.param]
+    return _matrix_circuit(n_qubits, block)
+
+
+class TestMatrixGates:
+    """QubitUnitary and ControlledQubitUnitary, against the numpy reference."""
+
+    def test_statevector_matches_numpy(self, matrix_spec):
+        w = _matrix_weights(matrix_spec)
+        obs = all_z(matrix_spec.n_qubits)
+        got = Circuit(matrix_spec, obs, "qsim", "numpy").statevector(w, _NO_INPUTS)
+        ref = Circuit(matrix_spec, obs, "numpy", "numpy").statevector(w, _NO_INPUTS)
+        assert np.max(np.abs(np.asarray(got) - np.asarray(ref))) < MATRIX_TOL
+
+    def test_expectations_match_numpy(self, matrix_spec):
+        n = matrix_spec.n_qubits
+        w = _matrix_weights(matrix_spec)
+        obs = [
+            *all_z(n),
+            from_string(f"0.7 X0 Y{n - 1} + 0.3 Z0"),
+            from_string(f"Y0 Z{n - 1}"),
+        ]
+        got = Circuit(matrix_spec, obs, "qsim", "numpy")(w, _NO_INPUTS)
+        ref = Circuit(matrix_spec, obs, "numpy", "numpy")(w, _NO_INPUTS)
+        assert np.max(np.abs(np.asarray(got) - np.asarray(ref))) < MATRIX_TOL
+
+    def test_weight_jacobian_matches_numpy(self, matrix_spec):
+        """Parameter-shift through a matrix gate: the gate itself has no angle, but every shifted
+        circuit still has to lower it identically."""
+        n = matrix_spec.n_qubits
+        w = _matrix_weights(matrix_spec)
+        obs = [*all_z(n), from_string(f"X0 Y{n - 1}")]
+        got = Circuit(matrix_spec, obs, "qsim", "numpy").jacobian(w, _NO_INPUTS)
+        ref = Circuit(matrix_spec, obs, "numpy", "numpy").jacobian(w, _NO_INPUTS)
+        assert np.max(np.abs(np.asarray(got) - np.asarray(ref))) < MATRIX_GRAD_TOL
+
+    def test_adjoint_circuit_matches_numpy(self, matrix_spec):
+        """``adjoint`` stores U-dagger in the gate data; the control values must survive it."""
+        dagger = adjoint(matrix_spec)
+        w = _matrix_weights(matrix_spec)
+        obs = all_z(matrix_spec.n_qubits)
+        got = Circuit(dagger, obs, "qsim", "numpy").statevector(w, _NO_INPUTS)
+        ref = Circuit(dagger, obs, "numpy", "numpy").statevector(w, _NO_INPUTS)
+        assert np.max(np.abs(np.asarray(got) - np.asarray(ref))) < MATRIX_TOL
+
+    def test_circuit_then_adjoint_returns_to_zero_state(self, matrix_spec):
+        """Independent of the numpy reference: U-dagger U must be the identity on qsim itself."""
+        dagger = adjoint(matrix_spec)
+        round_trip = CircuitSpec(
+            n_qubits=matrix_spec.n_qubits,
+            n_weights=matrix_spec.n_weights,
+            n_inputs=0,
+            gates=matrix_spec.gates + dagger.gates,
+        )
+        w = _matrix_weights(matrix_spec)
+        circuit = Circuit(round_trip, all_z(matrix_spec.n_qubits), "qsim", "numpy")
+        assert abs(circuit.zero_state_probability(w, _NO_INPUTS) - 1.0) < MATRIX_TOL
+
+    def test_first_wire_is_most_significant_matrix_index(self):
+        """|10> -> |11> written as a matrix. On wires (0, 1) it flips qubit 1 when qubit 0 is set;
+        on wires (1, 0) the roles swap. Checked against hand-written states, not numpy."""
+        cnot = np.array(
+            [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1], [0, 0, 1, 0]], dtype=np.complex128
+        )
+        for wires, expected_index in (((0, 1), 0b11), ((1, 0), 0b10)):
+            qc = CircuitBuilder(2)
+            qc.x(0)
+            spec = assemble([qc.to_block(), QubitUnitary(cnot, wires=wires)])
+            sv = Circuit(spec, all_z(2), "qsim", "numpy").statevector(
+                _NO_INPUTS, _NO_INPUTS
+            )
+            expected = np.zeros(4, dtype=np.complex128)
+            expected[expected_index] = 1.0
+            assert np.max(np.abs(np.asarray(sv) - expected)) < MATRIX_TOL
+
+    @pytest.mark.parametrize("control_values", [None, (1, 1), (0, 0), (1, 0), (0, 1)])
+    @pytest.mark.parametrize("control_state", [(0, 0), (0, 1), (1, 0), (1, 1)])
+    def test_control_fires_only_on_its_values(self, control_values, control_state):
+        """Controls on qubits 0 and 2, target on qubit 1. For every basis state of the controls the
+        target column is U|0> when the state equals the control values and |0> otherwise."""
+        u = _random_unitary(1, 11)
+        gates = [Gate("X", (wire,)) for wire, bit in zip((0, 2), control_state) if bit]
+        block = ControlledUnitaryBlock(
+            u, control_wires=(0, 2), target_wires=(1,), control_values=control_values
+        )
+        gates.extend(block.build(3).gates)
+        spec = CircuitSpec(n_qubits=3, n_weights=0, n_inputs=0, gates=tuple(gates))
+        sv = np.asarray(
+            Circuit(spec, all_z(3), "qsim", "numpy").statevector(_NO_INPUTS, _NO_INPUTS)
+        ).reshape(2, 2, 2)
+
+        active = control_state == (control_values or (1, 1))
+        expected = np.zeros((2, 2, 2), dtype=np.complex128)
+        expected[control_state[0], :, control_state[1]] = (
+            u[:, 0] if active else [1.0, 0.0]
+        )
+        assert np.max(np.abs(sv - expected)) < MATRIX_TOL
+
+    def test_widest_controlled_unitary_runs_with_any_number_of_controls(self):
+        """qsim's limit of 4 counts the targets only: 3 controls and 4 targets make a 7-qubit
+        gate, wider than the 6 qubits of a plain matrix, and it still runs."""
+        block = ControlledUnitaryBlock(
+            _random_unitary(4, 12),
+            control_wires=(6, 0, 3),
+            target_wires=(5, 1, 4, 2),
+            control_values=(1, 0, 1),
+        )
+        spec = _matrix_circuit(7, block)
+        w = _matrix_weights(spec)
+        got = Circuit(spec, all_z(7), "qsim", "numpy").statevector(w, _NO_INPUTS)
+        ref = Circuit(spec, all_z(7), "numpy", "numpy").statevector(w, _NO_INPUTS)
+        assert np.max(np.abs(np.asarray(got) - np.asarray(ref))) < MATRIX_TOL
 
 
 class TestStateVector:

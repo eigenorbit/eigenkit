@@ -111,6 +111,27 @@ jobs:
             echo "released=true" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Add the contributors and the compare link to the release notes
+        # semantic-release writes the notes from the commits. GitHub knows who
+        # opened each pull request, so its generated notes give two things the
+        # commits cannot: the first-time contributors and the compare link.
+        # A full release is compared with the last full release, as its notes
+        # are; a prerelease with the tag before it. A failure here must not
+        # stop PyPI: the release is already out.
+        if: steps.dist.outputs.released == 'true'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.release-bot.outputs.token }}
+        run: |
+          tag=$(git describe --tags --abbrev=0)
+          previous=$(git describe --tags --abbrev=0 ${{ !inputs.prerelease && '--exclude "*-*"' || '' }} "$tag^")
+          extra=$(gh api -X POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$tag" -f previous_tag_name="$previous" --jq .body \
+            | awk '/^## New Contributors/ || /^\*\*Full Changelog\*\*/ {keep=1} keep')
+          gh release view "$tag" --json body --jq .body > notes.md
+          printf '\n%s\n' "$extra" >> notes.md
+          gh release edit "$tag" --notes-file notes.md
+
       - name: Announce the release in Discussions
         # Links a discussion in the Announcements category to the GitHub
         # release. The release itself is already out, so a failure here (the

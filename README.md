@@ -42,12 +42,12 @@
 | src/eigenkit/core/backends/braket\_backend.py          |      702 |       28 |      342 |       20 |     95% |138-139, 149-150, 307, 378-385, 452, 472, 477, 492, 499, 536-\>543, 842-\>838, 960, 964, 1041, 1044, 1050, 1081, 1086, 1375-1378, 1432, 1650, 1667-\>1671, 1733, 1743 |
 | src/eigenkit/core/backends/cudaquantum\_backend.py     |      187 |       20 |       90 |       13 |     87% |83-84, 156, 172, 193, 265, 274, 276, 282, 300-308, 351, 397, 438-440, 471, 475 |
 | src/eigenkit/core/backends/iqm\_backend.py             |      260 |       18 |       68 |       12 |     90% |134-135, 299, 326, 338-339, 342-\>344, 354-\>332, 367-\>369, 371, 418-419, 423, 429, 531-\>550, 628, 832, 887, 915, 937-939, 967-\>971 |
-| src/eigenkit/core/backends/numpy\_backend.py           |      554 |        9 |      164 |        4 |     98% |169, 366-368, 1137-1138, 1158-1160 |
+| src/eigenkit/core/backends/numpy\_backend.py           |      554 |        6 |      164 |        3 |     99% |169, 366-368, 1137-1138 |
 | src/eigenkit/core/backends/pennylane\_backend.py       |      384 |       22 |      174 |       21 |     92% |45-46, 226, 228, 234, 244, 252-255, 257, 259, 262-263, 442-\>457, 477-\>491, 488, 527, 530, 538-\>553, 640, 729, 755-\>753, 760-\>758, 782, 826, 895 |
 | src/eigenkit/core/backends/qiskit\_aer\_backend.py     |      395 |        9 |      136 |        9 |     97% |106-107, 425, 463, 471-\>473, 758, 812, 819, 839, 865-\>873, 959 |
 | src/eigenkit/core/backends/qiskit\_backend.py          |      220 |       10 |       98 |        9 |     94% |79-80, 162, 175, 253, 267-\>272, 293-294, 301-302, 371-\>370, 374-\>373, 388 |
 | src/eigenkit/core/backends/qiskit\_runtime\_backend.py |      496 |       18 |      162 |       11 |     96% |251-252, 404-405, 441-\>443, 530, 532, 555-556, 560, 643, 654, 917, 972, 1001, 1272, 1344, 1450, 1592 |
-| src/eigenkit/core/backends/qsim\_backend.py            |      141 |        5 |       58 |        3 |     96% |92, 125-126, 179, 224 |
+| src/eigenkit/core/backends/qsim\_backend.py            |      147 |        5 |       60 |        3 |     96% |92, 131-132, 185, 244 |
 | src/eigenkit/core/backends/qulacs\_backend.py          |      241 |       12 |       90 |       10 |     93% |121-122, 168, 256, 280-281, 365, 374, 383, 393-\>396, 398, 514, 518 |
 | src/eigenkit/core/backends/tensorcircuit\_backend.py   |      109 |        5 |       30 |        2 |     95% |82-83, 126, 253-254 |
 | src/eigenkit/core/blocks.py                            |      809 |       19 |      350 |        9 |     98% |123, 1028, 1034, 1095, 1097, 1101, 1339, 1470-1471, 1473, 1596, 1616-1621, 1641-1643, 1712, 1724 |
@@ -58,11 +58,11 @@
 | src/eigenkit/core/draw\_mpl.py                         |      338 |        4 |      110 |        2 |     99% |239, 367-368, 683 |
 | src/eigenkit/core/input\_maps.py                       |       30 |        0 |        8 |        1 |     97% |  95-\>102 |
 | src/eigenkit/core/interfaces.py                        |       23 |        8 |        6 |        2 |     59% |94, 112-117, 123 |
-| src/eigenkit/core/ir.py                                |      333 |        7 |      138 |        6 |     97% |354, 732, 768, 799, 1145-1146, 1173 |
+| src/eigenkit/core/ir.py                                |      333 |        5 |      138 |        5 |     98% |354, 732, 768, 799, 1173 |
 | src/eigenkit/core/noise.py                             |       77 |        0 |       34 |        0 |    100% |           |
 | src/eigenkit/core/observables.py                       |       84 |        5 |       30 |        5 |     91% |123, 130, 137, 142, 152 |
 | src/eigenkit/core/optimizers.py                        |       52 |        1 |       12 |        1 |     97% |       151 |
-| src/eigenkit/core/provider.py                          |      246 |        8 |      102 |        8 |     95% |355, 738, 745, 750, 776, 794, 912, 965 |
+| src/eigenkit/core/provider.py                          |      252 |        8 |      106 |        8 |     96% |359, 762, 769, 774, 800, 818, 936, 989 |
 | src/eigenkit/core/secret\_fields.py                    |       31 |        1 |       14 |        1 |     96% |        79 |
 | src/eigenkit/core/solver.py                            |        8 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/core/variational.py                       |       70 |        1 |       20 |        2 |     97% |250-\>252, 254 |
@@ -142,7 +142,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **17988** |  **793** | **6316** |  **513** | **94%** |           |
+| **TOTAL**                                              | **18000** |  **788** | **6322** |  **511** | **94%** |           |
 
 
 ## Setup coverage badge

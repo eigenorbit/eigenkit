@@ -53,7 +53,7 @@
 | src/eigenkit/core/blocks.py                            |      809 |       19 |      350 |        9 |     98% |123, 1028, 1034, 1095, 1097, 1101, 1339, 1470-1471, 1473, 1596, 1616-1621, 1641-1643, 1712, 1724 |
 | src/eigenkit/core/builder.py                           |      136 |        8 |       46 |        8 |     91% |244, 246, 267, 269, 300, 316, 335, 384 |
 | src/eigenkit/core/channels.py                          |       46 |        1 |       14 |        1 |     97% |       160 |
-| src/eigenkit/core/circuit.py                           |      281 |        2 |      126 |        3 |     99% |525-\>523, 743, 752 |
+| src/eigenkit/core/circuit.py                           |      281 |        2 |      126 |        3 |     99% |529-\>527, 747, 756 |
 | src/eigenkit/core/draw.py                              |      138 |        3 |       70 |        2 |     98% |125-\>127, 211-212, 252 |
 | src/eigenkit/core/draw\_mpl.py                         |      338 |        4 |      110 |        2 |     99% |239, 367-368, 683 |
 | src/eigenkit/core/input\_maps.py                       |       30 |        0 |        8 |        1 |     97% |  95-\>102 |
@@ -62,7 +62,7 @@
 | src/eigenkit/core/noise.py                             |       77 |        0 |       34 |        0 |    100% |           |
 | src/eigenkit/core/observables.py                       |       84 |        5 |       30 |        5 |     91% |123, 130, 137, 142, 152 |
 | src/eigenkit/core/optimizers.py                        |       52 |        1 |       12 |        1 |     97% |       151 |
-| src/eigenkit/core/provider.py                          |      234 |        8 |       98 |        8 |     95% |355, 687, 694, 699, 725, 743, 861, 914 |
+| src/eigenkit/core/provider.py                          |      246 |        8 |      102 |        8 |     95% |355, 738, 745, 750, 776, 794, 912, 965 |
 | src/eigenkit/core/secret\_fields.py                    |       31 |        1 |       14 |        1 |     96% |        79 |
 | src/eigenkit/core/solver.py                            |        8 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/core/variational.py                       |       70 |        1 |       20 |        2 |     97% |250-\>252, 254 |
@@ -99,7 +99,7 @@
 | src/eigenkit/qml/\_\_init\_\_.py                       |       27 |        2 |        2 |        0 |     93% |     70-71 |
 | src/eigenkit/qml/\_alignment.py                        |       66 |        4 |       16 |        3 |     91% |207, 221-\>223, 248-250 |
 | src/eigenkit/qml/\_base.py                             |       94 |        6 |       28 |        2 |     93% |185-\>188, 209, 241-242, 256, 260, 287 |
-| src/eigenkit/qml/\_kernels.py                          |      319 |       27 |       96 |       12 |     89% |137, 261, 273, 289-\>291, 305-306, 382, 535-\>537, 550-563, 580, 648-655, 743-\>752, 754, 802-\>807, 840, 888, 895, 925 |
+| src/eigenkit/qml/\_kernels.py                          |      319 |       27 |       96 |       12 |     89% |137, 261, 273, 289-\>291, 305-306, 382, 536-\>538, 551-564, 581, 649-656, 744-\>753, 755, 803-\>808, 841, 889, 896, 926 |
 | src/eigenkit/qml/\_registry.py                         |        9 |        1 |        2 |        1 |     82% |        38 |
 | src/eigenkit/qml/\_serialization.py                    |      199 |       17 |       78 |       12 |     90% |209, 247, 259-260, 294, 354, 397, 400-401, 412, 416, 418, 420, 436, 451-452, 538 |
 | src/eigenkit/qml/qrc.py                                |      430 |        6 |      126 |        6 |     98% |217, 268, 284-\>286, 419, 428, 863, 1169 |
@@ -142,7 +142,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **17976** |  **793** | **6312** |  **513** | **94%** |           |
+| **TOTAL**                                              | **17988** |  **793** | **6316** |  **513** | **94%** |           |
 
 
 ## Setup coverage badge

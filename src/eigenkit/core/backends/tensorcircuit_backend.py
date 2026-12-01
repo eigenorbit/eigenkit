@@ -23,8 +23,8 @@ because the compilation takes most of the time. The simulation is still an exact
 contraction, so the gain is a constant factor: it does not make the cost
 sub-exponential.
 
-The supported gates are `RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT` (controlled-NOT)
-and `SWAP`. To add more, extend `_apply` and `SUPPORTED`. The observables are sums
+The supported gates are `RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT` (controlled-NOT),
+`SWAP` and `QubitUnitary`, a dense matrix on any number of qubits. To add more, extend `_apply` and `SUPPORTED`. The observables are sums
 of Pauli operators. The 64-bit mode of JAX is turned on at first use, for the
 `complex128` statevector.
 
@@ -58,7 +58,7 @@ from typing import Sequence
 
 import numpy as np
 
-from ..ir import CircuitSpec, Observable, resolve
+from ..ir import CircuitSpec, Observable, _data_to_array, resolve
 from ..provider import Capabilities
 
 
@@ -97,7 +97,7 @@ def _require_tc():
 # support per gate name and cannot say "MCZ, but only on two qubits", so
 # declaring them would make this backend accept a circuit at validation and
 # fail at compile.
-SUPPORTED = frozenset({"RX", "RY", "RZ", "H", "X", "Z", "CNOT", "SWAP"})
+SUPPORTED = frozenset({"RX", "RY", "RZ", "H", "X", "Z", "CNOT", "SWAP", "QubitUnitary"})
 
 
 def _apply(c, gate, weights, inputs) -> None:
@@ -120,6 +120,8 @@ def _apply(c, gate, weights, inputs) -> None:
         c.cnot(q[0], q[1])
     elif name == "SWAP":
         c.swap(q[0], q[1])
+    elif name == "QubitUnitary":  # qubit q[0] is the most significant bit, as in the IR
+        c.unitary(*q, unitary=_data_to_array(gate.data[0]))
     else:
         raise NotImplementedError(
             f"tensorcircuit backend does not support gate {name!r} "

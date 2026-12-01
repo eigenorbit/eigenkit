@@ -15,10 +15,12 @@ All extractors are pure numpy and operate on the whole ``(B, T)`` grid at once.
 
 from __future__ import annotations
 
-from typing import Sequence, Union
+import itertools
+from typing import Iterable, Sequence, Union
 
 import numpy as np
 
+from ..core.backends.numpy_backend import _density_traces
 from ..core.ir import Observable
 
 
@@ -32,11 +34,14 @@ _PAULI = {
 ObservableLike = Union[Observable, "object", str, Sequence]
 
 
-def _normalize_observables(observables: ObservableLike) -> list[Observable]:
+def normalize_observables(observables: ObservableLike) -> list[Observable]:
     """Coerce the flexible observable spec into a list of ``Observable``.
 
     Accepts an ``Observable``, a ``PauliExpr``, a Hamiltonian string (e.g.
     ``"0.5 Z0 X1 - 0.3 Y2"``), or a sequence mixing those.
+
+    Args:
+        observables (ObservableLike): One observable or a sequence to normalize.
     """
     from ..core.observables import PauliExpr, from_string
 
@@ -91,7 +96,7 @@ def expectation_features(states: np.ndarray, observables: ObservableLike) -> np.
         raise ValueError(f"states must be 3-D (B, T, 2**n), got ndim={states.ndim}")
     B, T, dim = states.shape
     n = _n_qubits(dim)
-    obs_list = _normalize_observables(observables)
+    obs_list = normalize_observables(observables)
 
     psi = states.reshape(B * T, *([2] * n))
     conj = np.conjugate(psi)
@@ -108,8 +113,62 @@ def expectation_features(states: np.ndarray, observables: ObservableLike) -> np.
     return np.stack(columns, axis=1).reshape(B, T, len(obs_list))
 
 
+def _density_expectations(rho: np.ndarray, observables: ObservableLike) -> np.ndarray:
+    r"""Expectation values \(\mathrm{Tr}(H_k \rho)\) of each observable, for density
+    matrices.
+
+    `rho` is a complex array of shape `(B, 2**n, 2**n)`, and the result is a real
+    array of shape `(B, n_obs)`.
+    """
+    rho = np.asarray(rho, dtype=np.complex128)
+    n = _n_qubits(rho.shape[-1])
+    return _density_traces(rho, normalize_observables(observables), n)
+
+
+def pauli_strings(qubits: Iterable[int], k: int, paulis: str = "XYZ") -> list[str]:
+    """The Pauli strings of locality 1 to `k` on `qubits`, such as `"X0 Z1"`.
+
+    The strings are ordered by locality, then by sites, then by the order of `paulis`.
+    For `range(2)`, `k=2` and `paulis="XZ"`, the list is `["X0", "Z0", "X1", "Z1",
+    "X0 X1", "X0 Z1", "Z0 X1", "Z0 Z1"]`. Each string is a Hamiltonian string that
+    [`expectation_features()`][eigenkit.reservoir.features.expectation_features]
+    reads as one observable.
+
+    Args:
+        qubits (Iterable[int]): The qubits that the strings act on. Their values are
+            the labels in the strings.
+        k (int): The largest number of qubits that a string acts on.
+        paulis (str): The Pauli letters, from `X`, `Y` and `Z`, each at most once.
+            Default: `"XYZ"`.
+
+    Returns:
+        One string for each observable.
+
+    Raises:
+        ValueError: If `k` is below 1, or `paulis` is empty, has a letter outside
+            `X`, `Y`, `Z`, or repeats a letter.
+    """
+    if k < 1:
+        raise ValueError(f"k must be at least 1, got {k}")
+    if (
+        not paulis
+        or any(p not in "XYZ" for p in paulis)
+        or len(set(paulis)) != len(paulis)
+    ):
+        raise ValueError(
+            f"paulis must be distinct letters from X, Y and Z, got {paulis!r}"
+        )
+    qubits = list(qubits)
+    return [
+        " ".join(f"{p}{q}" for p, q in zip(letters, sites))
+        for size in range(1, k + 1)
+        for sites in itertools.combinations(qubits, size)
+        for letters in itertools.product(paulis, repeat=size)
+    ]
+
+
 def probability_features(states: np.ndarray) -> np.ndarray:
-    r"""The measurement distribution over all `2**n` basis states, \(\lvert\psi\rvert^2\).
+    r"""The measurement distribution over all \(2^n\) basis states, \(\lvert\psi\rvert^2\).
 
     `states` is a complex array of shape `(B, T, 2**n)`, and the result is a real
     array of the same shape.

@@ -14,6 +14,7 @@ from eigenkit.qml import (
     load_model,
 )
 
+from .baselines import sequence_baseline
 from .custom import CustomQuantumClassifier, CustomQuantumRegressor
 from .generic import GenericClassifier, GenericRegressor
 from .hqnc import HQNC
@@ -38,5 +39,6 @@ __all__ = [
     "GenericRegressor",
     "QuantumTimeSeriesClassifier",
     "QuantumTimeSeriesRegressor",
+    "sequence_baseline",
     "load_model",
 ]

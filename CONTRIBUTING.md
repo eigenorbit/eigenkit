@@ -55,11 +55,11 @@ it. Ask for it with the `torch` extra, or with `all`, which includes it.
 
 | Environment               | Command                         | Result                                                       |
 | ------------------------- | ------------------------------- | ------------------------------------------------------------ |
-| macOS dev (Apple Silicon) | `uv sync --extra torch`         | `torch==2.12.0` from PyPI                                    |
-| Linux/Windows dev         | `uv sync --extra torch`         | `torch==2.12.0+cu126` from the `pytorch-cu126` index (~3 GB) |
+| macOS dev (Apple Silicon) | `uv sync --extra torch`         | `torch==2.14.1` from PyPI                                    |
+| Linux/Windows dev         | `uv sync --extra torch`         | `torch==2.14.1+cu126` from the `pytorch-cu126` index (~3 GB) |
 | PyPI user (any OS)        | `pip install "eigenkit[torch]"` | whichever torch release satisfies `torch>=2.5,<3`            |
 
-`uv.lock` pins torch 2.12.0, with a macOS wheel for Apple Silicon only
+`uv.lock` pins torch 2.14.1, with a macOS wheel for Apple Silicon only
 (`macosx_14_0_arm64`). The `[tool.uv.sources]` block in
 `pyproject.toml` routes torch to PyTorch's CUDA 12.6 index on every
 other platform. That routing is uv-only and is not part of the
@@ -69,7 +69,7 @@ If you want CPU torch on Linux or Windows, replace the CUDA wheel after
 syncing:
 
 ```bash
-uv pip install --reinstall --index-url https://download.pytorch.org/whl/cpu torch==2.12.0
+uv pip install --reinstall --index-url https://download.pytorch.org/whl/cpu torch==2.14.1
 ```
 
 A plain `uv run` syncs the environment back to `uv.lock`, which puts
@@ -357,12 +357,16 @@ Steps:
      fidelity-based observable. `zero_state_probabilities(weights,
      inputs)` is its batched form; without it the core loops over the
      rows.
-   - `statevector(weights, inputs)` and `probabilities(weights, inputs)`
-     are optional. `Circuit.probabilities` derives the distribution from
-     `statevector` when there is no `probabilities`.
-   - `submit(weights, inputs) -> JobHandle` and `sample(weights, inputs)`
-     are optional, for QPU/cloud backends: async dispatch and the raw
-     shot histogram.
+   - `statevector(weights, inputs)`, `density_matrix(weights, inputs)` and
+     `probabilities(weights, inputs)` are optional. `Circuit.probabilities`
+     derives the distribution from `statevector` for a backend that
+     defines only `statevector`. `statevector` and `density_matrix` also take
+     `initial_state=None`.
+   - `submit(weights, inputs) -> JobHandle` and `sample(weights, inputs,
+     basis=None)` are optional, for QPU/cloud backends and for backends with
+     shots: async dispatch and the raw shot histogram. `basis` is a tuple with
+     one of `X`, `Y`, `Z` or `I` for each qubit, or `None` for `Z` on every
+     qubit.
 4. **`<Name>Backend`** has:
    - `name: str` — human-readable identifier.
    - `gradient_method: str` — `"adjoint"`, `"native"`,
@@ -484,9 +488,10 @@ Steps:
    `InputRef` indices start at 0; the assembler relocates them into
    the global frame.
 4. **Re-export** from `src/eigenkit/core/__init__.py` and
-   `src/eigenkit/configs.py`. The `Encoding` /
-   `Variational` / `StrongVariational` / `Reuploading` aliases in
-   `configs.py` are how users typically import blocks.
+   `src/eigenkit/configs.py`. The `Encoding` / `AngleEncoding` /
+   `PauliEncoding` / `ExponentialEncoding` / `Variational` /
+   `StrongVariational` / `Reuploading` names in `configs.py` are how users
+   typically import blocks.
 5. **Tests** in `tests/core/test_blocks.py`:
    - Shape: gates, n_weights, n_inputs match expectation.
    - Local refs are correctly relocated by `assemble`.

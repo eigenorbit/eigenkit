@@ -41,6 +41,7 @@ from eigenkit.core.ir import (  # noqa: E402
     InputRef,
     WeightRef,
 )
+from eigenkit.core.noise import Noise  # noqa: E402
 from eigenkit.core.observables import Z, all_z, from_string  # noqa: E402
 from eigenkit.core.provider import get, register  # noqa: E402
 
@@ -240,12 +241,26 @@ class TestZeroStateProbability:
         assert abs(prob - 0.5) < tol
 
 
+class TestProbabilities:
+    def test_with_shots_it_is_estimated_from_the_counts(self, ir, weights, inputs):
+        exact = Circuit(ir, all_z(3), QiskitAerConfig(), "numpy")
+        exact = exact.probabilities(weights, inputs)
+        sampled = Circuit(
+            ir, all_z(3), QiskitAerConfig(shots=20000, seed_simulator=1), "numpy"
+        )
+        probabilities = sampled.probabilities(weights, inputs)
+        assert probabilities.sum() == pytest.approx(1.0, abs=1e-12)
+        np.testing.assert_allclose(probabilities, exact, atol=0.03)
+        assert not np.allclose(probabilities, exact, atol=1e-6)
+
+
 class TestCapabilities:
     def test_parameter_shift_gradient_method(self):
         assert QiskitAerBackend().gradient_method == "parameter_shift"
 
     def test_supports_full_gate_set(self):
-        assert QiskitAerBackend().capabilities.supported_gates == ALL_GATES
+        # the unitary gates, and the barrier, which Qiskit keeps
+        assert QiskitAerBackend().capabilities.supported_gates == ALL_GATES | {"Barrier"}
 
     def test_amplitude_encoding_adjoint_unsupported(self):
         """Matches the plain Qiskit backend: prepare_state() is not invertible here."""
@@ -258,6 +273,9 @@ class TestCapabilities:
         assert caps.supports_batching is False
         assert caps.supports_shots is False
         assert caps.max_qubits is None
+
+    def test_supports_shots_follows_the_config(self):
+        assert QiskitAerConfig(shots=100).make_backend().capabilities.supports_shots
 
     def test_no_native_torch(self, ir):
         compiled = QiskitAerBackend().compile(ir, all_z(3))
@@ -283,12 +301,15 @@ class TestConfig:
         )
         assert QiskitAerBackend(name="custom").name == "custom"
 
-    def test_shots_not_wired_yet(self, ir):
-        """``shots`` is accepted by the config but must fail loudly at compile rather than
-        silently returning analytic values."""
-        backend = QiskitAerConfig(shots=1024).make_backend()
-        with pytest.raises(NotImplementedError, match="finite-shot"):
-            backend.compile(ir, all_z(3))
+    @pytest.mark.parametrize("shots", [0, -1])
+    def test_bad_shots_rejected(self, shots):
+        with pytest.raises(ValueError, match="shots must be None or a positive"):
+            QiskitAerConfig(shots=shots)
+
+    def test_bad_seed_rejected(self):
+        with pytest.raises(ValueError, match="seed_simulator must be None or a non-neg"):
+            QiskitAerConfig(shots=10, seed_simulator=-1)
+        assert QiskitAerConfig(shots=10, seed_simulator=0).seed_simulator == 0
 
     def test_polymorphic_provider_via_config(self, ir, weights, inputs):
         circuit = Circuit(ir, all_z(3), provider=QiskitAerConfig(), interface="numpy")
@@ -368,3 +389,138 @@ class TestASpecMayDeclareAParameterItNeverUses:
         got = get(pid).compile(spec, all_z(2)).zero_state_probability(weights, inputs)
         ref = get("numpy").compile(spec, all_z(2)).zero_state_probability(weights, inputs)
         assert abs(got - ref) < tol
+
+
+def _shots_backend(method, shots=2000, seed=None):
+    return QiskitAerConfig(method=method, shots=shots, seed_simulator=seed).make_backend()
+
+
+def _prep(*gates, n_qubits=2):
+    return CircuitSpec(n_qubits, 0, 0, tuple(gates))
+
+
+NO_INPUT = np.zeros(0)
+
+
+SHOT_METHODS = pytest.mark.parametrize("method", ["statevector", "matrix_product_state"])
+
+
+class TestShots:
+    @SHOT_METHODS
+    def test_run_is_close_to_the_exact_value(self, ir, weights, inputs, method):
+        obs = [*all_z(3), from_string("0.6 Z0 + 0.3 X0 X1 + 0.2 Y2")]
+        got = _shots_backend(method, shots=20000).compile(ir, obs).run(weights, inputs)
+        ref = get("numpy").compile(ir, obs).run(weights, inputs)
+        np.testing.assert_allclose(got, ref, atol=0.05)
+        assert not np.allclose(got, ref, atol=1e-6)
+
+    def test_one_backend_gives_every_run_a_fresh_seed(self):
+        # A rolling window compiles new circuits on every call; they must not
+        # replay the shots of the earlier calls.
+        def runs():
+            backend = _shots_backend("statevector", shots=1000, seed=5)
+            spec = _prep(Gate("H", (0,)), Gate("H", (1,)))
+            compiled = backend.compile(spec, all_z(2))
+            return [
+                compiled.sample(NO_INPUT, NO_INPUT),
+                compiled.sample(NO_INPUT, NO_INPUT),
+                backend.compile(spec, all_z(2)).sample(NO_INPUT, NO_INPUT),
+            ]
+
+        first = runs()
+        assert first[0] != first[1] and first[0] != first[2]
+        assert runs() == first
+
+    def test_sample_needs_shots(self, ir, weights, inputs):
+        compiled = QiskitAerConfig().make_backend().compile(ir, all_z(3))
+        with pytest.raises(ValueError, match="needs shots"):
+            compiled.sample(weights, inputs)
+
+    def test_statevector_needs_exact_mode(self, ir, weights, inputs):
+        compiled = _shots_backend("statevector", shots=10).compile(ir, all_z(3))
+        with pytest.raises(NotImplementedError, match="analytic"):
+            compiled.statevector(weights, inputs)
+
+    def test_zero_state_probability_is_counted(self):
+        spec = _prep(Gate("RY", (0,), (Constant(0.3),)))
+        backend = _shots_backend("statevector", shots=1000, seed=3)
+        prob = backend.compile(spec, all_z(2)).zero_state_probability(NO_INPUT, NO_INPUT)
+        assert 1e-4 < abs(prob - np.cos(0.15) ** 2) < 0.05
+
+    @SHOT_METHODS
+    def test_circuit_sample_takes_a_basis(self, method):
+        spec = _prep(
+            Gate("H", (0,)),
+            Gate("RX", (1,), (Constant(-math.pi / 2),)),
+            Gate("X", (2,)),
+            n_qubits=3,
+        )
+        circuit = Circuit(spec, all_z(3), _shots_backend(method, shots=50), "numpy")
+        assert circuit.sample(np.zeros(0), basis="XYZ") == {"001": 50}
+
+
+class TestDensityMatrixMethod:
+    @pytest.fixture
+    def density(self, ir):
+        return Circuit(ir, all_z(3), QiskitAerConfig(method="density_matrix"))
+
+    @pytest.fixture
+    def numpy_circuit(self, ir):
+        return Circuit(ir, all_z(3), "numpy")
+
+    def test_the_matrix_is_the_pure_state_with_qubit_0_most_significant(
+        self, density, numpy_circuit, weights, inputs
+    ):
+        psi = numpy_circuit.statevector(weights, inputs)
+        rho = density.density_matrix(weights, inputs)
+        np.testing.assert_allclose(rho, np.outer(psi, psi.conj()), atol=1e-12, rtol=0)
+        np.testing.assert_allclose(
+            density.probabilities(weights, inputs), np.abs(psi) ** 2, atol=1e-12, rtol=0
+        )
+        assert density.zero_state_probability(weights, inputs) == pytest.approx(
+            abs(psi[0]) ** 2, abs=1e-12
+        )
+
+    @pytest.mark.parametrize(
+        "state,message",
+        [
+            (np.eye(4) / 4, "shape"),
+            (np.eye(8), "not valid"),
+            (np.triu(np.ones((8, 8))) / 8, "not valid"),
+        ],
+    )
+    def test_a_start_that_is_not_a_density_matrix_raises(
+        self, density, weights, inputs, state, message
+    ):
+        with pytest.raises(ValueError, match=message):
+            density.density_matrix(weights, inputs, initial_state=state)
+
+    def test_the_matrix_is_not_available_on_the_statevector_method(
+        self, ir, weights, inputs
+    ):
+        with pytest.raises(NotImplementedError, match="density_matrix"):
+            Circuit(ir, all_z(3), "qiskit-aer").density_matrix(weights, inputs)
+
+    def test_the_matrix_needs_exact_mode(self, ir, weights, inputs):
+        circuit = Circuit(
+            ir, all_z(3), QiskitAerConfig(method="density_matrix", shots=10)
+        )
+        with pytest.raises(NotImplementedError, match="analytic"):
+            circuit.density_matrix(weights, inputs)
+
+
+class TestNoiseConfiguration:
+    def test_a_number_is_not_a_noise(self):
+        with pytest.raises(TypeError, match="Noise"):
+            QiskitAerConfig(method="density_matrix", noise=1e-3)
+
+    def test_the_statevector_method_samples_trajectories_so_it_needs_shots(self):
+        noise = Noise(amplitude_damping=0.05)
+        with pytest.raises(ValueError, match="set shots"):
+            QiskitAerConfig(noise=noise)
+
+    def test_the_matrix_product_state_method_refuses_noise(self):
+        with pytest.raises(ValueError, match="matrix_product_state"):
+            QiskitAerConfig(
+                method="matrix_product_state", shots=100, noise=Noise(depolarizing=0.1)
+            )

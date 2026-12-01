@@ -179,8 +179,9 @@ predictions = model.predict(X_test)
 `observables=` accepts the same forms as `Circuit(observables=...)` (see
 [Observables](observables.md)). When the number of features of the data differs
 from the input size of the circuit, an `nn.Linear` adapter is added in front
-automatically. The input size of the circuit is inferred from the first `Encoding`
-or `Reuploading` block.
+automatically. The input size of the circuit is inferred from the first
+`AngleEncoding` (`Encoding`), `PauliEncoding`, `ExponentialEncoding` or `Reuploading`
+block.
 
 ## Regressors
 
@@ -490,6 +491,26 @@ model_ar = QuantumTimeSeriesClassifier(
 model_ar.fit(X_hist, y_hist)
 predictions = model_ar.predict(X_future, y_history=y_future)
 probabilities = model_ar.predict_proba(X_future, y_history=y_future)
+```
+
+**A classical baseline.** `sequence_baseline(kind, n_parameters, window, in_features=1)`
+returns an unfitted `QuantumTimeSeriesRegressor`. `kind="lstm"` gives a long short-term
+memory (LSTM) network, and `kind="transformer"` gives a small transformer
+(Bendi-Ouis et al., arXiv 2026, Sect. 4). Each has about `n_parameters` trainable
+weights. It reads
+windows of `window` rows with `in_features` features. `predict` returns one value per
+complete window, for the rows `window - 1` on. The keyword arguments `lr`, `epochs`,
+`batch_size` and `show_progress` go to `GenericRegressor`.
+
+```python
+from eigenkit.torch.estimators import sequence_baseline
+
+series = np.sin(np.arange(200) / 5)
+baseline = sequence_baseline(
+    "lstm", n_parameters=1_000, window=12, epochs=5, show_progress=False
+)
+baseline.fit(series[:150, None], series[:150])
+predictions = baseline.predict(series[150:, None])  # shape (39,), 50 - 12 + 1 values
 ```
 
 ## sklearn compatibility

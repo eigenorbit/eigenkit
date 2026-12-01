@@ -93,13 +93,28 @@ jobs:
         # than doubles the 3.12 run, so the other legs skip it.
         # `-n logical` starts one pytest-xdist worker per logical CPU of the
         # runner. `-n auto` would count physical cores, which can be fewer than
-        # the vCPUs of a VM.
+        # the vCPUs of a VM. `--maxprocesses 4` caps the workers, so that each
+        # keeps enough memory for the density-matrix and device-run tests.
+        # `--timeout 300` ends a test that hangs in Python after five minutes;
+        # the `thread` method ends the worker, which pytest-xdist reports with
+        # the test's name. A test stuck in native code that holds the GIL stops
+        # that timer too, so `faulthandler_timeout` dumps the stacks of all
+        # threads first: its watchdog is C code and needs no GIL.
+        # OMP_NUM_THREADS: without it each worker starts an OpenMP pool as wide
+        # as the runner; two threads each keep four workers within its cores.
+        # `--durations=25` lists the slowest tests at the end of the run.
+        # `--dist worksteal` lets an idle worker take the queued tests of a busy
+        # one: the device-run tests of tests/reservoir take minutes each, and
+        # under the default `load` they can queue on one worker at the end.
+        env:
+          OMP_NUM_THREADS: "2"
         run: |
+          args=(-n logical --maxprocesses 4 --dist worksteal --timeout 300 --timeout-method thread -o faulthandler_timeout=240 --durations=25)
           if [ "${{ inputs.coverage }}" = "true" ] && [ "${{ matrix.python-version }}" = "3.13" ]; then
-            uv run pytest -n logical ${{ inputs.test-paths }} ${{ inputs.pytest-args }} \
+            uv run pytest "${args[@]}" ${{ inputs.test-paths }} ${{ inputs.pytest-args }} \
               --cov=src/eigenkit --cov-report=xml --cov-report=term
           else
-            uv run pytest -n logical ${{ inputs.test-paths }} ${{ inputs.pytest-args }}
+            uv run pytest "${args[@]}" ${{ inputs.test-paths }} ${{ inputs.pytest-args }}
           fi
 
       - name: Upload coverage data

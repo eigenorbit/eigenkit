@@ -67,20 +67,20 @@ choose a backend for its speed.
 
 | Backend | Registration | Gradients | Native batching | Notes |
 |---|---|---|---|---|
-| NumPy | Built in (`"numpy"`). | Adjoint. | Yes, vectorised. | **The default.** The reference statevector simulator, with no extra dependencies. |
-| PennyLane | Lazy (`"pennylane"`). | Native. | Yes. | Any PennyLane device, through `PennyLaneConfig`. It needs the `pennylane` extra. |
+| NumPy | Built in (`"numpy"`). | Adjoint, or parameter shift with a `Reset`, a `Channel` or noise. | Yes, vectorised. | **The default.** The reference statevector simulator, which runs on NumPy alone. A circuit with a `Reset` or a `Channel`, or `NumpyConfig(noise=Noise(...))`, runs on the density matrix, with the noise placed as on Aer's density-matrix method. It returns exact values, gives `density_matrix()`, and runs `Reset` and `Channel`. See [Noise and Reset](reservoir-noise.md). |
+| PennyLane | Lazy (`"pennylane"`). | Native. | Yes. | Any PennyLane device, through `PennyLaneConfig`. With `shots=k`, it samples `k` shots per expectation value and gives `sample()`. `seed` repeats the samples on devices that accept one. `"default.mixed"` runs a `Channel`. `"default.qubit"` with `shots` runs `Measure` in the middle of a circuit, also with a reset, whose bits `Circuit.records()` returns. It needs the `pennylane` extra. |
 | Qiskit | Lazy (`"qiskit"`). | Parameter shift. | No, it loops. | A statevector simulator. Finite shots are not supported yet, and any value other than `shots=None` raises an error. |
-| Braket (local) | Lazy (`"braket"`). | Parameter shift. | No, it loops. | `LocalSimulator`. |
-| Braket (cloud or QPU) | The same backend, chosen by the configuration. | Parameter shift, or none. | No, it loops. | `BraketConfig(device_arn=...)`. On a quantum processing unit (QPU), gradients are turned off unless `enable_gradients=True`, and `shots > 0` is required. |
-| Qiskit Runtime | On request (`register("qiskit-runtime", ...)`). | None, or parameter shift. | Yes. | IBM Eagle and Heron devices, and the fake backends. Gradients only with `enable_gradients=True`. |
+| Braket (local) | Lazy (`"braket"`). | Parameter shift. | No, it loops. | `LocalSimulator`, `"braket_sv"` by default. `BraketConfig(local_backend="braket_dm")` runs `noise=Noise(...)` and a `Channel` on at most two qubits. Shot runs draw new samples on each call. See [Noise and Reset](reservoir-noise.md). |
+| Braket (cloud or QPU) | The same backend, chosen by the configuration. | Parameter shift, or none. | No, it loops. | `BraketConfig(device_arn=...)`. On a quantum processing unit (QPU), gradients are turned off unless `enable_gradients=True`, and `shots > 0` is required. SV1 runs at most `34` qubits and DM1 at most `17`; a wider circuit is refused before a task is created. DM1 runs a `Channel` on at most two qubits that is one of Braket's named noise channels; any other one is refused when the circuit is compiled, before a task ([details](reservoir-noise.md#where-it-runs)). |
+| Qiskit Runtime | On request (`register("qiskit-runtime", ...)`). | None, or parameter shift. | Yes. | IBM Eagle and Heron devices, and the fake backends. Gradients only with `enable_gradients=True`. It runs `Reset`, and `Measure` in the middle of a circuit, whose bits `Circuit.records()` returns. It keeps a `Barrier`, as the other Qiskit providers do; every other provider drops it. `initial_layout`, `scheduling_method` and `primitive_options` place the qubits, make the idle periods explicit and set the options of the primitives, and `submit(..., method="records")` submits the bits of every shot without waiting. See [Noise and Reset](reservoir-noise.md#reset). |
 | IQM | Lazy (`"iqm"`). | None, or parameter shift. | No, one job per sample. | IQM Resonance through iqm-client, and the fake backends of IQM, which model its noise. The hardware returns only counts, so every value is computed from histograms of bitstrings. Gradients only with `enable_gradients=True`. It needs the `iqm` extra. |
 | CUDA Quantum | On request (`register("cudaq", ...)`). | Parameter shift. | Partly. | The optional `cudaq` dependency. `Sum` and `Multiply` expressions are not supported. |
 | TensorCircuit | Lazy (`"tensorcircuit"`). | Automatic differentiation with JAX. | Yes, with `jax.vmap`. | A tensor-network simulator, through tensorcircuit-ng on JAX. It needs the `tensorcircuit` extra. It is best for workloads that are run many times (see the note below). |
 | Qulacs | Lazy (`"qulacs"`). | Adjoint. | No, it loops. | A fast statevector simulator written in C++. It has a native reverse-mode gradient through `backprop`, and it supports the full set of gates. It needs the `qulacs` extra. |
-| Qiskit Aer | Lazy (`"qiskit-aer"`). | Parameter shift. | No, it loops. | The dense statevector core of Aer. It comes with the `qiskit` extra, so it adds no dependency. |
+| Qiskit Aer | Lazy (`"qiskit-aer"`). | Parameter shift. | No, it loops. | The statevector core of Aer, or its density-matrix core with `QiskitAerConfig(method="density_matrix")`. Both take `shots` and `seed_simulator`. `noise=Noise(...)` runs on the density-matrix core, and on the statevector core with `shots`. `Reset` runs with `shots` or on the density-matrix core, and a `Channel` on the density-matrix core or on the statevector core with `shots`. With `shots` and without `backend_instance`, it runs `Measure` in the middle of a circuit, whose bits `Circuit.records()` returns. It keeps a `Barrier`. It comes with the `qiskit` extra. |
 | Qiskit Aer MPS | Lazy (`"qiskit-aer-mps"`). | Parameter shift. | No, it loops. | The same backend, with `method="matrix_product_state"`. It is exact when the bond dimension is not limited. It is the natural point of comparison for a simulation based on the time-evolving block decimation (TEBD) algorithm. |
 | qsim | Lazy (`"qsim"`). | Parameter shift. | No, it loops. | The qsim simulator of Google, through Cirq. It works in **single precision** (`float32`), so it is fast but has a residual error of about `1e-6`. It needs the `qsim` extra. |
-| EigenOrbit Router | Lazy (`"router"`). | None on a QPU, parameter shift on a simulator. | No, one job per sample, submitted in parallel. | Real QPUs and cloud simulators through the hosted EigenOrbit Router, with one EigenOrbit API key and a prepaid balance. Pass `RouterConfig(device=...)` from eigenorbit-router-client: the device has no default, so a bare `provider="router"` raises an error that says so. It needs the `router` extra. New router features ship in the client, so upgrade it by name: `pip install -U eigenorbit-router-client`. |
+| EigenOrbit Router | Lazy (`"router"`). | None on a QPU, parameter shift on a simulator. | No, one job per sample, submitted in parallel. | Real QPUs and cloud simulators through the hosted EigenOrbit Router, with one EigenOrbit API key and a prepaid balance. Pass `RouterConfig(device=...)` from eigenorbit-router-client: the device has no default, so a bare `provider="router"` raises an error that says so. It needs the `router` extra. New router features ship in the client, so upgrade it by name: `pip install -U eigenorbit-router-client`. The router client declares no `Reset` and no `Channel` on `braket/sv1` and `braket/dm1`, so a reservoir with a `Channel` does not run through it, and a weak readout writes the ancillas of each step on fresh qubits. |
 
 ## NumPy (built in)
 
@@ -118,7 +118,9 @@ Circuit(blocks=..., provider=config)
 ```
 
 `device_name` is the identifier of any PennyLane device. `shots=None` evaluates the
-circuit analytically. The PyTorch interface of PennyLane computes gradients
+circuit analytically. `shots=k` samples `k` shots for each expectation value and
+enables `sample()`. `seed` is a non-negative integer that makes the samples repeat on
+devices that accept a seed. The PyTorch interface of PennyLane computes gradients
 natively.
 
 ## Qiskit
@@ -161,6 +163,12 @@ qpu = BraketConfig(
 Runs on the cloud and on a QPU issue a single `CostWarning` when the circuit is
 compiled. See [QPU and cloud workflows](qpu.md) for submitting without waiting and
 for dry runs.
+
+`local_backend` chooses the `LocalSimulator`: `"braket_sv"` (the default) or
+`"braket_dm"`. `noise=Noise(...)` runs on `"braket_dm"` and on the DM1 device, as
+Braket's named noise channels where it has one for a channel. Shot
+runs draw new samples on each call. The details are in
+[Noise and Reset](reservoir-noise.md).
 
 Braket runs `run`, `sample`, `probabilities` and `zero_state_probability`, either
 waiting for the result or through `submit()`. `sample()` needs `shots > 0`. With
@@ -269,7 +277,8 @@ reverse-mode automatic differentiation of JAX (`jax.jacrev`), exposed as the
 QAOA through `minimize_expectation`) and the PyTorch interface use them, without the
 parameter-shift rule. The software is imported only when it is needed, so
 `import eigenkit` does not import JAX until this provider is resolved. The supported
-gates are `RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT` and `SWAP`.
+gates are `RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT`, `SWAP` and `QubitUnitary`, a dense
+matrix on any number of qubits.
 
 **When it pays off.** The simulation is still an *exact* contraction, so what this
 backend gives is a constant factor, not access to larger circuits. It has a one-time
@@ -314,9 +323,10 @@ because a state preparation cannot be inverted as a gate. Install it with
 ```python
 from eigenkit import Circuit, QiskitAerConfig
 
-Circuit(blocks=..., provider="qiskit-aer")  # dense statevector core
+Circuit(blocks=..., provider="qiskit-aer")  # statevector core
 Circuit(blocks=..., provider="qiskit-aer-mps")  # matrix-product-state core
 Circuit(blocks=..., provider=QiskitAerConfig(method="matrix_product_state"))
+Circuit(blocks=..., provider=QiskitAerConfig(method="density_matrix"))
 ```
 
 [Aer](https://github.com/Qiskit/qiskit-aer) is the high-performance simulator of
@@ -327,20 +337,31 @@ dependency**. It reuses the translation of the plain Qiskit backend without chan
 expectation values are read through `save_expectation_value` of Aer, in place of
 `Statevector.from_instruction`.
 
-Two methods are available, as two provider names. `qiskit-aer` is the dense
-statevector core, which is exact and matches the NumPy reference to about `1e-12`.
-`qiskit-aer-mps` is the matrix product state (MPS) core. It is exact when the bond
-dimension is not limited (the default of Aer), it is a fast approximation for
-circuits with little entanglement, and it is the natural point of comparison for a
-simulation with tensor networks. It agrees with NumPy to about `1e-9`, and the
-difference comes from the truncation of the singular value decomposition.
+Aer has three methods. `qiskit-aer` is the statevector core, which is exact and matches
+the NumPy reference to about `1e-12`. `qiskit-aer-mps` is the matrix product state (MPS)
+core. It is exact at the default unlimited bond dimension of Aer, it is a
+fast approximation for circuits with little entanglement, and it is the natural point of
+comparison for a simulation with tensor networks. It agrees with NumPy to about `1e-9`,
+and the difference comes from the truncation of the singular value decomposition.
+`QiskitAerConfig(method="density_matrix")` selects the density-matrix core, which needs
+\(16 \cdot 4^n\) bytes of memory for \(n\) qubits and gives `density_matrix()`.
 
-The full set of gates is supported by both. Both methods translate the circuit to the
+The full set of gates is supported by all three. All methods translate the circuit to the
 native gates of Aer first (`optimization_level=0`, with no coupling map, so no
 routing and no permutation of the qubits). This is needed because the MPS core
 rejects `cry`, and because the statevector core cannot run the controlled unitary
-that a `ControlledQubitUnitary` becomes. Sampling with finite shots is not supported
-yet, so `shots` must be `None`. Install it with `pip install eigenkit[qiskit]`.
+that a `ControlledQubitUnitary` becomes. Install it with
+`pip install eigenkit[qiskit]`.
+
+`shots=k` measures each measurement group `k` times, estimates the expectation values
+from the counts and enables `sample()`. `seed_simulator` makes the counts repeat. With
+`shots`, or with `method="density_matrix"`, Aer also runs `Reset`. A `Channel` runs with
+`method="density_matrix"`, or with `method="statevector"` and `shots`.
+
+`noise=Noise(...)` runs on the density-matrix method, and on the statevector method
+with `shots`, where each shot samples one noisy trajectory. The channels, the gates
+that carry them and the settings for `Reset` are in
+[Noise and Reset](reservoir-noise.md).
 
 ## qsim
 
@@ -365,9 +386,9 @@ path of CUDA Quantum. The parity tests check qsim at `1e-4`. What qsim gives is 
 over the NumPy reference simulator, and the residual should be reported together with
 any timing, not hidden.
 
-The full set of gates of the circuit algebra is supported. The primitives that carry
-data (`AmplitudeEncoding`, `QubitUnitary` and `ControlledQubitUnitary`) are not, and
-they are rejected before the run. An `initial_state` is not supported, and passing one
+The full set of gates of the circuit algebra is supported, and `QubitUnitary` on up to
+6 qubits, the widest matrix qsim takes. A wider matrix, `AmplitudeEncoding` and
+`ControlledQubitUnitary` are rejected before the run. An `initial_state` is not supported, and passing one
 raises a `NotImplementedError`. The number of threads follows `OMP_NUM_THREADS`
 unless `QsimConfig(threads=...)` sets it, so qsim respects a benchmark setup that fixes
 the threads. Install it with `pip install eigenkit[qsim]`.

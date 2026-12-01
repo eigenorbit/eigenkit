@@ -16,7 +16,9 @@ from __future__ import annotations
 import numpy as np
 import torch
 
+from ..core.input_maps import check_population, mapped_inputs
 from ..core.interfaces import register_interface
+from ..core.ir import CircuitSpec
 from ..core.provider import _batch_pair
 
 
@@ -48,6 +50,28 @@ def batch_call_torch(run_one, weights, inputs):
         except Exception as exc:
             raise RuntimeError(f"failed on batch sample index {i}") from exc
     return torch.stack(outputs)
+
+
+def apply_input_maps_torch(spec: CircuitSpec, inputs: torch.Tensor) -> torch.Tensor:
+    """Apply the input maps of `spec` to a PyTorch tensor, so that autograd
+    differentiates through them.
+
+    Args:
+        spec (CircuitSpec): The circuit whose maps to apply.
+        inputs (torch.Tensor): The inputs, of shape `(..., n_inputs)`.
+
+    Returns:
+        The mapped inputs, as a tensor: `inputs` itself when `spec` has no map.
+    """
+    index = mapped_inputs(spec)
+    if index.size == 0:
+        return inputs
+    columns = torch.as_tensor(index, device=inputs.device)
+    s = inputs.index_select(-1, columns)
+    check_population(s.detach().cpu().numpy())
+    out = inputs.clone()
+    out[..., columns] = 2.0 * torch.asin(torch.sqrt(s.clamp(0.0, 1.0)))
+    return out
 
 
 class _NoGradFn(torch.autograd.Function):
@@ -217,6 +241,10 @@ class TorchInterface:
         # surfacing as `IndexError` from inside the backend. That path is the one
         # `TorchCircuit`, `Basic` and `Reupload` all take.
         circuit._check_parameter_lengths(weights, inputs)
+        # The input maps of the spec (a population encoding) are applied here, in
+        # PyTorch, so that autograd carries the gradient back to the raw inputs;
+        # every path below then reads angles, as the providers expect.
+        inputs = apply_input_maps_torch(circuit.spec, inputs)
         method = circuit.provider.gradient_method
         if method == "native" and hasattr(circuit.compiled, "run_torch"):
             output = circuit.compiled.run_torch(weights, inputs)

@@ -24,6 +24,7 @@ from typing import Any, Literal, Sequence, Union
 import numpy as np
 
 from .draw import draw_text
+from .input_maps import apply_input_maps, input_map_derivative
 from .interfaces import get_interface
 from .ir import (
     MULTI_FREQUENCY_GATES,
@@ -48,6 +49,7 @@ from .provider import (
     parameter_shift_jacobian,
     resolve_provider,
     validate_circuit,
+    without_barriers,
 )
 
 
@@ -68,6 +70,35 @@ def _to_numpy(value) -> np.ndarray:
     if detach is not None:
         return detach().cpu().numpy().astype(np.float64)
     return np.asarray(value, dtype=np.float64)
+
+
+def _normalize_basis(basis: str | Sequence[str], n_qubits: int) -> tuple[str, ...]:
+    """Return one measurement letter per qubit.
+
+    Args:
+        basis (str | Sequence[str]): One letter for every qubit, or one letter per
+            qubit.
+        n_qubits (int): The number of qubits of the circuit.
+
+    Returns:
+        letters (tuple[str, ...]): The letters, of length `n_qubits`.
+
+    Raises:
+        ValueError: If a letter is not one of `X`, `Y`, `Z` and `I`, or the length
+            is neither one nor `n_qubits`.
+    """
+    letters = tuple(str(letter).upper() for letter in basis)
+    if len(letters) == 1:
+        letters *= n_qubits
+    if len(letters) != n_qubits:
+        raise ValueError(
+            f"basis needs one letter or {n_qubits} letters (one per qubit); "
+            f"got {len(letters)}: {basis!r}"
+        )
+    bad = sorted(set(letters) - set("XYZI"))
+    if bad:
+        raise ValueError(f"basis letters must be X, Y, Z or I; got {bad}")
+    return letters
 
 
 def _normalize_observables(
@@ -184,9 +215,12 @@ class Circuit:
         self._scalar = scalar
         self.provider: Provider = resolve_provider(provider)
         self.interface = interface
-        validate_circuit(spec, self.provider.capabilities)
+        # A provider that does not list `Barrier` runs the circuit without them;
+        # `self.spec` keeps them, for drawing and saving.
+        runnable = without_barriers(spec, self.provider.capabilities)
+        validate_circuit(runnable, self.provider.capabilities)
         # Compile once; reuse for every call.
-        self.compiled: CompiledCircuit = self.provider.compile(spec, observable_list)
+        self.compiled: CompiledCircuit = self.provider.compile(runnable, observable_list)
         # Decide jacobian dispatch up front. Naive parameter-shift is only
         # correct when each gate angle is a direct WeightRef that no other
         # angle shares; anything wrapping a weight (Scale/Multiply/Sum/Negate,
@@ -231,6 +265,14 @@ class Circuit:
                 f"none were provided"
             )
         return np.empty(0, dtype=np.float64)
+
+    def _angles(self, inputs_np: np.ndarray) -> np.ndarray:
+        """Return `inputs_np` with the input maps of the spec applied.
+
+        Every call that hands inputs to the provider goes through here, so providers
+        only read angles.
+        """
+        return apply_input_maps(self.spec, inputs_np)
 
     def _check_length(self, given: int, expected: int, name: str) -> None:
         """Reject a parameter vector the circuit cannot consume.
@@ -285,7 +327,7 @@ class Circuit:
                 f"inputs must be 1D (single sample) or 2D (batch), got ndim={inputs_np.ndim}"
             )
         self._check_parameter_lengths(weights_np, inputs_np)
-        output = self.compiled.run(weights_np, inputs_np)
+        output = self.compiled.run(weights_np, self._angles(inputs_np))
         if not self._scalar:
             return output
         if inputs_np.ndim == 1:
@@ -518,7 +560,10 @@ class Circuit:
         cached = self._chain_rule_cache.get(key)
         if cached is not None:
             return cached
-        perturbed_spec = shift_gate_angle(self.spec, gate_index, shift_value)
+        perturbed_spec = without_barriers(
+            shift_gate_angle(self.spec, gate_index, shift_value),
+            self.provider.capabilities,
+        )
         # A hardware handle compiles its shifted copies itself: on its own
         # device and qubits, so every gradient term comes from the same
         # hardware, and without repeating its cost warnings.
@@ -578,8 +623,12 @@ class Circuit:
                 "jacobian() takes a single 1-D inputs sample; map over rows for a batch"
             )
         weight_jac, input_jac = self._gradient_jacobians(
-            weights_np, inputs_np, need_input_grad=input_grad
+            weights_np, self._angles(inputs_np), need_input_grad=input_grad
         )
+        if input_jac is not None and self.spec.input_maps:
+            # The jacobian is with respect to the angles; the chain rule takes it
+            # back to the inputs the caller passed.
+            input_jac = input_jac * input_map_derivative(self.spec, inputs_np)
         if self._scalar:
             weight_jac = weight_jac[0]
             if input_jac is not None:
@@ -668,7 +717,7 @@ class Circuit:
             inputs = self._default_inputs()
         inputs_np = np.asarray(_to_numpy(inputs))
         self._require_single_sample(inputs_np, "zero_state_probability")
-        return float(probability(_to_numpy(weights), inputs_np))
+        return float(probability(_to_numpy(weights), self._angles(inputs_np)))
 
     def zero_state_probabilities(self, weights, inputs) -> np.ndarray:
         """Compute `zero_state_probability()` for every row of a batch of inputs.
@@ -696,6 +745,7 @@ class Circuit:
                 f"(B, n_inputs); got a {inputs_np.ndim}-D array of shape "
                 f"{inputs_np.shape}. Use zero_state_probability() for one sample."
             )
+        inputs_np = self._angles(inputs_np)
         batched = getattr(self.compiled, "zero_state_probabilities", None)
         if batched is not None:
             return np.asarray(batched(weights_np, inputs_np), dtype=np.float64)
@@ -741,10 +791,13 @@ class Circuit:
         inputs_np = np.asarray(_to_numpy(inputs))
         self._require_single_sample(inputs_np, "probabilities")
         if native is not None:
-            return np.asarray(native(_to_numpy(weights), inputs_np), dtype=np.float64)
+            return np.asarray(
+                native(_to_numpy(weights), self._angles(inputs_np)), dtype=np.float64
+            )
+        # statevector() applies the input maps itself.
         return np.abs(np.asarray(self.statevector(weights, inputs_np))) ** 2
 
-    def sample(self, weights, inputs=None) -> dict[str, int]:
+    def sample(self, weights, inputs=None, basis=None) -> dict[str, int]:
         """Return the raw measurement histogram, which maps each bitstring to a count.
 
         It is what a sampling backend measured, before any averaging. These are
@@ -754,14 +807,24 @@ class Circuit:
         that qubit `0` was measured in state `1`.
 
         Only sampling backends can return a histogram, because it needs a finite
-        number of shots. Exact statevector simulators raise an error instead of
-        making up a histogram. Use `probabilities()` with those.
+        number of shots. Exact simulators, and sampling backends set to no shots,
+        raise an error instead of making up a histogram. Use `probabilities()` with
+        those.
+
+        By default every qubit is measured in `Z`. `basis` measures some or all of
+        them in `X` or `Y` instead, by rotating the qubit before the measurement.
 
         Args:
             weights (np.ndarray): The weight vector, of shape `(n_weights,)`.
             inputs (np.ndarray | None): One 1-D sample. `None` works only for a
                 circuit that takes no inputs, and it raises a `ValueError` for any
                 other circuit. Default: `None`.
+            basis (str | Sequence[str] | None): The measurement basis. `None`
+                measures every qubit in `Z`. One letter, such as `"X"`, measures
+                every qubit in that basis. One letter per qubit, as a string or a
+                sequence, measures each qubit in its own basis, so `"ZX"` measures
+                qubit `0` in `Z` and qubit `1` in `X`. The letters are `X`, `Y`,
+                `Z` and `I`, in either case, and `I` is measured in `Z`. Default: `None`.
 
         Returns:
             counts (dict[str, int]): The number of shots for each measured
@@ -769,8 +832,13 @@ class Circuit:
                 backend.
 
         Raises:
-            NotImplementedError: On backends that do not sample. This includes
-                every exact simulator, which has no shots to report.
+            NotImplementedError: On backends that have no `sample()`, such as the
+                exact simulators.
+            ValueError: On providers that can sample but are configured without
+                shots (Aer and PennyLane with `shots=None`, Braket with
+                `shots=0`).
+            ValueError: If `basis` has a letter outside `X`, `Y`, `Z` and `I`, or
+                its length is neither one nor the number of qubits.
         """
         sampler = self._require_backend(
             "sample",
@@ -780,7 +848,49 @@ class Circuit:
             inputs = self._default_inputs()
         inputs_np = np.asarray(_to_numpy(inputs))
         self._require_single_sample(inputs_np, "sample")
-        return dict(sampler(_to_numpy(weights), inputs_np))
+        inputs_np = self._angles(inputs_np)
+        weights_np = _to_numpy(weights)
+        if basis is None:
+            return dict(sampler(weights_np, inputs_np))
+        letters = _normalize_basis(basis, self.spec.n_qubits)
+        return dict(sampler(weights_np, inputs_np, basis=letters))
+
+    def records(self, weights, inputs=None) -> np.ndarray:
+        """Return the classical bits that the `Measure` gates wrote in each shot.
+
+        A `Measure` gate measures one qubit, in the middle or at the end of the
+        circuit, into the classical bit it names. One run of `shots` shots returns,
+        for every shot, all the bits, so bits measured at different points of the
+        circuit come from the same run.
+
+        Args:
+            weights (np.ndarray): The weight vector, of shape `(n_weights,)`.
+            inputs (np.ndarray | None): One 1-D sample. `None` works only for a
+                circuit that takes no inputs. Default: `None`.
+
+        Returns:
+            The bits, of shape `(shots, n_bits)`, as integers 0 and 1: column `k`
+                is classical bit `k`.
+
+        Raises:
+            NotImplementedError: On providers that cannot return the bits of each
+                shot. Aer with `shots`, Qiskit Runtime and PennyLane
+                `"default.qubit"` with `shots` can.
+            ValueError: If the provider has no shots or the circuit no `Measure`.
+        """
+        recorder = self._require_backend(
+            "records",
+            "Use QiskitAerConfig(shots=...), QiskitRuntimeConfig(...) or "
+            "PennyLaneConfig(device_name='default.qubit', shots=...).",
+        )
+        if inputs is None:
+            inputs = self._default_inputs()
+        inputs_np = np.asarray(_to_numpy(inputs))
+        self._require_single_sample(inputs_np, "records")
+        weights_np = _to_numpy(weights)
+        self._check_length(np.shape(weights_np)[-1], self.spec.n_weights, "weights")
+        self._check_length(np.shape(inputs_np)[-1], self.spec.n_inputs, "inputs")
+        return np.asarray(recorder(weights_np, self._angles(inputs_np)))
 
     def statevector(self, weights, inputs=None, initial_state=None) -> np.ndarray:
         r"""Return the full complex statevector after the circuit runs.
@@ -817,7 +927,46 @@ class Circuit:
             inputs = self._default_inputs()
         return np.asarray(
             self.compiled.statevector(
-                _to_numpy(weights), _to_numpy(inputs), initial_state=initial_state
+                _to_numpy(weights),
+                self._angles(_to_numpy(inputs)),
+                initial_state=initial_state,
+            ),
+            dtype=np.complex128,
+        )
+
+    def density_matrix(self, weights, inputs=None, initial_state=None) -> np.ndarray:
+        r"""Return the density matrix after the circuit runs, with the provider's noise.
+
+        Qubit `0` is the most significant bit of the row and column indices.
+
+        Args:
+            weights (np.ndarray): The weight vector, of shape `(n_weights,)`.
+            inputs (np.ndarray | None): A 1-D sample, or a 2-D batch. `None` works
+                only for a circuit that takes no inputs. Default: `None`.
+            initial_state (np.ndarray | None): The density matrix to start from,
+                \(|0 \cdots 0\rangle\langle 0 \cdots 0|\) by default, or one for each row
+                of a batch.
+                Default: `None`.
+
+        Returns:
+            The density matrix, of shape `(2**n_qubits, 2**n_qubits)`, or
+                `(B, 2**n_qubits, 2**n_qubits)` for a batch.
+
+        Raises:
+            NotImplementedError: If the provider does not give a density matrix, as
+                `QiskitAerConfig(method="density_matrix")` with shots does not.
+            ValueError: If `initial_state` has the wrong shape, is not Hermitian,
+                or its trace is not 1. Aer also rejects a matrix that is not
+                positive; NumPy does not check positivity.
+        """
+        self._require_backend("density_matrix")
+        if inputs is None:
+            inputs = self._default_inputs()
+        return np.asarray(
+            self.compiled.density_matrix(
+                _to_numpy(weights),
+                self._angles(_to_numpy(inputs)),
+                initial_state=initial_state,
             ),
             dtype=np.complex128,
         )
@@ -853,7 +1002,7 @@ class Circuit:
                 "submit() accepts only 1-D inputs (single sample); "
                 "loop in Python for batches"
             )
-        return self.compiled.submit(weights_np, inputs_np)
+        return self.compiled.submit(weights_np, self._angles(inputs_np))
 
     # ---- inspection ----
 

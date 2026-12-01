@@ -29,13 +29,14 @@ Example:
 
 from __future__ import annotations
 
+import numbers
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Callable, Literal, Protocol, Sequence, runtime_checkable
 
 import numpy as np
 
-from .ir import CircuitSpec, Observable, weights_needing_four_term_shift
+from .ir import CircuitSpec, Gate, Observable, weights_needing_four_term_shift
 
 
 # "adjoint": backend ships its own analytic reverse-mode jacobian (the numpy
@@ -143,8 +144,9 @@ class Capabilities:
             chooses a path based on it.
         supports_shots: Whether the backend can sample, instead of returning exact
             expectation values.
-        max_qubits: The maximum number of qubits of the hardware. `None` means
-            that there is no limit, which is the case for every simulator.
+        max_qubits: The maximum number of qubits of the hardware or of a managed
+            simulator. `None` means that there is no limit, which is the case for
+            every local simulator.
         supported_adjoint_gates: The gates whose adjoint the backend can also run.
             `None` means all of `supported_gates`.
         supports_oracle_matrix: Whether the dense unitary of a callable oracle can
@@ -153,6 +155,10 @@ class Capabilities:
         supports_provider_shots: Whether the backend can sample an ancilla qubit
             with its own shots, which is what IQAE needs for
             `shot_mode="provider"`.
+        max_matrix_qubits: The widest `QubitUnitary` that the backend runs, in
+            qubits. `None` means no limit.
+        max_channel_qubits: The widest `Channel` that the backend runs, in qubits.
+            `None` means no limit.
     """
 
     supported_gates: frozenset[str]
@@ -162,6 +168,8 @@ class Capabilities:
     supported_adjoint_gates: frozenset[str] | None = None
     supports_oracle_matrix: bool = False
     supports_provider_shots: bool = False
+    max_matrix_qubits: int | None = None
+    max_channel_qubits: int | None = None
 
 
 # ---- compiled handle ----
@@ -442,22 +450,169 @@ def _materialize(spec) -> Provider:
 # ---- validation ----
 
 
+_MATRIX_HINT = (
+    " An exact RandomHamiltonian is a QubitUnitary. Build the reservoir from gates "
+    "instead: RandomHamiltonian(..., steps=k) or RandomHamiltonian.preset('ising', n, "
+    "steps=k) approximates the same evolution with k Trotter steps, and RandomGates "
+    "draws a gate circuit."
+)
+_CHANNEL_HINT = (
+    " A Channel needs a density-matrix simulator: provider='numpy', "
+    "QiskitAerConfig(method='density_matrix') or its statevector method with shots, "
+    "PennyLaneConfig(device_name='default.mixed') or "
+    "BraketConfig(local_backend='braket_dm')."
+)
+_MEASURE_HINT = (
+    " A Measure needs a provider that returns the classical bits of every shot: "
+    "QiskitAerConfig(shots=...), QiskitRuntimeConfig(...) or "
+    "PennyLaneConfig(device_name='default.qubit', shots=...)."
+)
+
+
+def _check_measure(gate: Gate) -> None:
+    """Raise `ValueError` unless a `Measure` acts on one qubit, reads no parameter,
+    and holds `(bit,)` or `(bit, reset)`."""
+    bit = gate.data[0] if len(gate.data) in (1, 2) else None
+    reset = gate.data[1] if len(gate.data) == 2 else False
+    if (
+        len(gate.qubits) != 1
+        or gate.params
+        or not isinstance(bit, numbers.Integral)
+        or isinstance(bit, bool)
+        or bit < 0
+        or not isinstance(reset, bool)
+    ):
+        raise ValueError(
+            "a Measure acts on one qubit, reads no parameter, and holds in data the "
+            "index of its classical bit, a non-negative integer, and optionally "
+            f"True to reset the qubit after; got {gate!r}"
+        )
+
+
+def _check_channel(gate: Gate) -> None:
+    """Raise `ValueError` if a `Channel` gate is not a fixed, trace-preserving channel.
+
+    `KrausChannel` and `CircuitBuilder.channel` check their operators already; this
+    check also covers a `Gate("Channel", ...)` written by hand or loaded from JSON.
+    """
+    from .channels import _validate_kraus
+
+    if gate.params or gate.adjoint:
+        raise ValueError(
+            f"Channel on qubits {gate.qubits} reads no weight or input and has no "
+            "adjoint; its params must be empty and adjoint False"
+        )
+    if not gate.qubits or len(set(gate.qubits)) != len(gate.qubits):
+        raise ValueError(
+            f"Channel qubits must be distinct and not empty, got {gate.qubits}"
+        )
+    _validate_kraus(gate.data, len(gate.qubits), f"Channel on qubits {gate.qubits}")
+
+
+def _check_reset(gate: Gate) -> None:
+    """Raise `ValueError` unless a `Reset` acts on one qubit, with no parameters, no
+    data and no adjoint."""
+    if len(gate.qubits) != 1 or gate.params or gate.data or gate.adjoint:
+        raise ValueError(
+            "a Reset acts on one qubit and takes no parameters, no data and no "
+            f"adjoint; got {gate!r}"
+        )
+
+
+def _check_barrier(gate: Gate) -> None:
+    """Raise if a `Barrier` has no qubits, a qubit twice, parameters or data."""
+    if not gate.qubits or len(set(gate.qubits)) != len(gate.qubits):
+        raise ValueError(
+            f"a Barrier acts on one or more distinct qubits, got {gate.qubits}"
+        )
+    if gate.params or gate.data:
+        raise ValueError("a Barrier takes no parameters and no data")
+
+
+def without_barriers(circuit: CircuitSpec, capabilities: Capabilities) -> CircuitSpec:
+    """Return `circuit` without its `Barrier` gates, unless the provider lists
+    `Barrier`.
+
+    A barrier does nothing to the state, so a provider that does not compile it
+    runs the same circuit without it.
+
+    Args:
+        circuit (CircuitSpec): The circuit, with or without barriers.
+        capabilities (Capabilities): What the provider says it supports.
+
+    Returns:
+        The circuit to compile on that provider.
+
+    Raises:
+        ValueError: If a `Barrier` it drops is malformed.
+    """
+    if "Barrier" in capabilities.supported_gates or not any(
+        gate.name == "Barrier" for gate in circuit.gates
+    ):
+        return circuit
+    for gate in circuit.gates:
+        if gate.name == "Barrier":
+            _check_barrier(gate)
+    return replace(circuit, gates=tuple(g for g in circuit.gates if g.name != "Barrier"))
+
+
 def validate_circuit(circuit: CircuitSpec, capabilities: Capabilities) -> None:
     """Raise a `ValueError` if the circuit cannot run on the provider.
 
     The message says clearly why: the circuit uses a gate, or the adjoint of a
     gate, that the provider does not support, or it needs more qubits than the
-    provider has.
+    provider has. It also checks every `Channel`: its operators must form a
+    trace-preserving channel on its qubits, it must read no weight or input, and it
+    must be no wider than `max_channel_qubits`. A `Measure` must act on one qubit
+    and hold the index of its classical bit, and a `Reset` must act on one qubit.
 
     Args:
         circuit (CircuitSpec): The circuit to check.
         capabilities (Capabilities): What the provider says it supports.
     """
+    for gate in circuit.gates:
+        if gate.name == "Channel":
+            _check_channel(gate)
+        elif gate.name == "Measure":
+            _check_measure(gate)
+        elif gate.name == "Reset":
+            _check_reset(gate)
+        elif gate.name == "Barrier":
+            _check_barrier(gate)
     unsupported = {gate.name for gate in circuit.gates} - capabilities.supported_gates
     if unsupported:
         raise ValueError(
             f"gates {sorted(unsupported)} not supported by provider "
             f"(supported: {sorted(capabilities.supported_gates)})"
+            + (_MATRIX_HINT if "QubitUnitary" in unsupported else "")
+            + (_CHANNEL_HINT if "Channel" in unsupported else "")
+            + (_MEASURE_HINT if "Measure" in unsupported else "")
+        )
+    limit = capabilities.max_matrix_qubits
+    wide = [
+        len(gate.qubits)
+        for gate in circuit.gates
+        if gate.name == "QubitUnitary" and limit is not None and len(gate.qubits) > limit
+    ]
+    if wide:
+        raise ValueError(
+            f"QubitUnitary on {max(wide)} qubits not supported by provider, which "
+            f"runs matrices on at most {limit} qubits." + _MATRIX_HINT
+        )
+    channel_limit = capabilities.max_channel_qubits
+    wide = [
+        len(gate.qubits)
+        for gate in circuit.gates
+        if gate.name == "Channel"
+        and channel_limit is not None
+        and len(gate.qubits) > channel_limit
+    ]
+    if wide:
+        raise ValueError(
+            f"Channel on {max(wide)} qubits not supported by provider, which runs "
+            f"channels on at most {channel_limit} qubits. Split the channel into "
+            "narrower ones, or use provider='numpy' or "
+            "QiskitAerConfig(method='density_matrix')."
         )
     adjoint_gates = (
         capabilities.supported_adjoint_gates
@@ -543,6 +698,32 @@ def validate_initial_state(
     if not np.allclose(norm_sq, 1.0, rtol=0.0, atol=1e-6):
         raise ValueError("every initial_state row must be L2-normalized")
     return np.ascontiguousarray(arr)
+
+
+def _validate_density(state, n_qubits: int, batch: int | None = None) -> np.ndarray:
+    """Check a density matrix (or a batch) that the user gives as a start.
+
+    The shape, the trace and the symmetry are checked; positivity is not, because it
+    needs an eigendecomposition. A single `(D, D)` matrix passed with a `batch` is
+    repeated for every row.
+    """
+    arr = np.asarray(state, dtype=np.complex128)
+    dim = 1 << n_qubits
+    batched = batch is not None and arr.ndim == 3
+    if arr.shape != ((batch, dim, dim) if batched else (dim, dim)):
+        raise ValueError(
+            f"initial_state must have shape ({dim}, {dim})"
+            + (f" or ({batch}, {dim}, {dim})" if batch is not None else "")
+            + f", got {arr.shape}"
+        )
+    for rho in arr.reshape(-1, dim, dim):
+        if not (np.isclose(np.trace(rho), 1) and np.allclose(rho, rho.conj().T)):
+            raise ValueError(
+                "initial_state is not valid: a density matrix is Hermitian, with trace 1"
+            )
+    if batch is not None and not batched:
+        return np.broadcast_to(arr, (batch, dim, dim)).copy()
+    return arr
 
 
 # ---- batched-call helpers (used by backends that don't natively batch) ----

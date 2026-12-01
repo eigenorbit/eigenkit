@@ -1,4 +1,4 @@
-r"""The reference NumPy statevector simulator, which is the default backend.
+r"""The reference NumPy simulator, which is the default backend.
 
 This backend uses only NumPy. It needs neither PyTorch nor an external quantum
 software development kit. It exists for two reasons:
@@ -25,6 +25,18 @@ PennyLane, where wire `0` is the most significant bit. As a result,
 `state.reshape(-1)[0]` is the amplitude of \(|0 \cdots 0\rangle\), and the computed
 values agree with PennyLane to machine precision.
 
+## Density matrix
+
+A circuit with a `Reset` or a `Channel`, or a configuration with a
+[`Noise`][eigenkit.core.noise.Noise], runs on the density matrix, a tensor of shape
+`(2,) * (2 * n_qubits)` with the row
+qubits first. A gate acts as \(\rho \to G \rho G^\dagger\): the statevector kernels apply
+`G` to the row axes and its complex conjugate to the column axes. The noise channels
+follow every gate as Aer's density-matrix method places them, `Reset` is the channel
+with the Kraus operators \(|0\rangle\langle 0|\) and \(|0\rangle\langle 1|\), and a
+`Channel` applies its own Kraus operators, with no noise after it.
+`density_matrix()` is available for every circuit.
+
 ## Gradients
 
 The backend declares `gradient_method = "adjoint"` and implements
@@ -34,7 +46,10 @@ and one backward pass, so the number of passes is \(O(1)\) in the number of
 parameters. The gradient code of the core package uses it in preference to the
 parameter-shift rule, which is the fallback, and it differentiates a 2-D `inputs`
 batch in one batched pass. The gradients agree with the parameter-shift rule and
-with PennyLane to machine precision.
+with PennyLane to machine precision. The adjoint needs a pure state, so a circuit
+that runs on the density matrix has no `jacobian()`, and the core package uses the
+parameter-shift rule, which holds for noise, a `Reset` and a `Channel`, which do not
+depend on the parameters.
 
 Example:
     ```python
@@ -62,26 +77,33 @@ from __future__ import annotations
 
 import cmath
 import math
-from dataclasses import dataclass
-from typing import Sequence
+from dataclasses import dataclass, replace
+from functools import cached_property
+from typing import Mapping, Sequence
 
 import numpy as np
 
+from ..channels import _kraus_arrays
 from ..ir import (
     ALL_GATES,
     CircuitSpec,
     Gate,
     Observable,
+    PauliTerm,
+    _array_to_data,
     _data_to_array,
     chain_factor,
     chain_factor_input,
     collect_input_dependencies,
     collect_weight_dependencies,
+    negate_parameter,
     resolve,
 )
+from ..noise import Noise, _check_noisy_gates, _coerce_noise
 from ..provider import (
     Capabilities,
     CompiledCircuit,
+    _validate_density,
     batch_call,
     validate_initial_state,
 )
@@ -419,13 +441,93 @@ def _controlled_unitary_args(gate: Gate) -> tuple[np.ndarray, tuple, tuple, tupl
     return matrix, controls, control_values, targets
 
 
+# ---- density-matrix primitives ----
+#
+# The density matrix is a tensor of shape ``(B, 2, ..., 2)`` with ``2 * n`` qubit
+# axes: row qubit ``q`` on axis ``q + 1`` and column qubit ``q`` on axis
+# ``q + n + 1``. A gate on the column axes is a gate on qubits ``q + n``, so the
+# statevector walk runs it unchanged.
+
+_DENSITY_BATCH = 2**22  # density-matrix entries per chunk, which bounds the memory
+
+
+def _superoperator(channels) -> np.ndarray:
+    """The matrix of Kraus channels applied in order, on the row legs then the column legs."""
+    total = None
+    for kraus in channels:
+        step = sum(np.kron(k, k.conj()) for k in kraus)
+        total = step if total is None else step @ total
+    return total
+
+
+_RESET = _superoperator(
+    [[np.array([[1, 0], [0, 0]], complex), np.array([[0, 1], [0, 0]], complex)]]
+)
+
+
+def _conjugate(gate: Gate, shift: int) -> Gate:
+    """The gate whose matrix is the complex conjugate of `gate`'s, on qubits `shift` higher."""
+    params, data, name = gate.params, gate.data, gate.name
+    if name in ("RX", "RZ", "PhaseShift", "CPHASE"):
+        params = (negate_parameter(params[0]),)
+    elif name in ("S", "Sdg"):
+        name = "Sdg" if name == "S" else "S"
+    elif name in ("QubitUnitary", "ControlledQubitUnitary"):
+        data = (_array_to_data(_data_to_array(data[0]).conj()), *data[1:])
+    qubits = tuple(q + shift for q in gate.qubits)
+    return replace(gate, name=name, qubits=qubits, params=params, data=data)
+
+
+def _pauli_trace(rho: np.ndarray, term: PauliTerm, n: int) -> np.ndarray:
+    r"""\(\mathrm{coeff} \cdot \mathrm{Tr}(P \rho)\) of one Pauli term for density
+    matrices of shape `(B, D, D)`.
+
+    \(P\) maps \(|j\rangle\) to a phase times \(|j \oplus \mathrm{flip}\rangle\), so only
+    the diagonal of \(P \rho\) is read.
+    """
+    index = np.arange(1 << n)
+    flip, sign, phase = 0, np.ones(1 << n), complex(term.coeff)
+    for op, qubit in term.paulis:
+        bit = 1 << (n - 1 - qubit)
+        if op != "Z":
+            flip |= bit
+        if op != "X":
+            sign = np.where(index & bit, -sign, sign)
+        if op == "Y":
+            phase *= -1j
+    return (phase * (rho[:, index ^ flip, index] @ sign)).real
+
+
+def _density_traces(rho: np.ndarray, observables: Sequence[Observable], n: int):
+    r"""\(\mathrm{Tr}(\rho O)\) of each observable for density matrices `(B, D, D)`: shape
+    `(B, n_obs)`."""
+    columns = [
+        sum((_pauli_trace(rho, term, n) for term in obs.terms), np.zeros(len(rho)))
+        for obs in observables
+    ]
+    return np.stack(columns, axis=1)
+
+
 @dataclass(frozen=True)
 class NumpyConfig:
     """Configuration for the reference NumPy simulator.
 
-    It has no settings yet. It exists so that `Circuit(provider=NumpyConfig())`
-    works in the same way as with the configurations of the other backends.
+    Args:
+        noise: The [`Noise`][eigenkit.core.noise.Noise] that acts after every one-
+            and two-qubit gate, or a mapping of its arguments, which a saved model
+            gives. The channels follow the gates as on
+            `QiskitAerConfig(method="density_matrix")`: a `CRY` is split as Qiskit
+            splits it, with the channels after each part, and the matrix gates
+            (`QubitUnitary`, `AmplitudeEncoding`), `Reset` and `Channel` stay exact. The
+            circuit then runs on the density matrix, and `MCX`, `MCZ` and
+            `ControlledQubitUnitary` raise `ValueError` when it is compiled. Any
+            other type raises `TypeError`. Default: `None`.
     """
+
+    noise: Noise | Mapping | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "noise", _coerce_noise(self.noise))
 
     def make_backend(self) -> "NumpySimulator":
         """Build the backend that this configuration describes.
@@ -439,14 +541,74 @@ class NumpyConfig:
         return NumpySimulator(config=self)
 
 
+# A run of gates with fixed angles is fused into one matrix on the qubits it touches
+# when 2**k (k qubits) is at most this many times the number of its gates: applying
+# one gate costs far more in NumPy than a multiply of the same size. Measured on the
+# density matrix, a run of 120 gates on 12 qubits takes 11 s fused and 50 s gate by
+# gate, and the two break even near 2**k = 150 times the number of gates.
+_FUSE_FACTOR = 64
+
+
+def _is_fixed(gate: Gate) -> bool:
+    """Whether `gate` reads no weight and no input, so its matrix never changes."""
+    return gate.name not in ("Reset", "Channel", "AmplitudeEncoding") and not any(
+        collect_weight_dependencies(p) or collect_input_dependencies(p)
+        for p in gate.params
+    )
+
+
+def _fused(run: list[Gate]) -> Gate:
+    """One `QubitUnitary` with the matrix of `run`, on the qubits it touches in order."""
+    qubits = sorted({q for gate in run for q in gate.qubits})
+    local = {q: i for i, q in enumerate(qubits)}
+    spec = CircuitSpec(
+        n_qubits=len(qubits),
+        n_weights=0,
+        n_inputs=0,
+        gates=tuple(replace(g, qubits=tuple(local[q] for q in g.qubits)) for g in run),
+    )
+    dim = 1 << len(qubits)
+    columns = NumpyCompiled(spec, [], NumpyConfig()).statevector(
+        np.empty(0), np.zeros((dim, 0)), initial_state=np.eye(dim)
+    )
+    return Gate("QubitUnitary", tuple(qubits), data=(_array_to_data(columns.T),))
+
+
+def _fuse_fixed_runs(gates: Sequence[Gate]) -> list[Gate]:
+    """`gates` with each run of fixed gates fused into one matrix where that is cheaper."""
+    out: list[Gate] = []
+    run: list[Gate] = []
+
+    def flush():
+        width = len({q for gate in run for q in gate.qubits})
+        if len(run) > 1 and (1 << width) <= _FUSE_FACTOR * len(run):
+            out.append(_fused(run))
+        else:
+            out.extend(run)
+        run.clear()
+
+    for gate in gates:
+        if _is_fixed(gate):
+            run.append(gate)
+        else:
+            flush()
+            out.append(gate)
+    flush()
+    return out
+
+
 class NumpyCompiled(CompiledCircuit):
-    """A circuit prepared for the reference NumPy simulator.
+    r"""A circuit prepared for the reference NumPy simulator.
 
     [`NumpySimulator.compile()`][eigenkit.core.backends.numpy_backend.NumpySimulator.compile]
     builds it, and it is cheap to call many times. `run()` evaluates the
     observables, and `jacobian()` computes their analytic gradient.
     `statevector()`, `probabilities()` and `zero_state_probability()` read the
     state directly, which the Harrow-Hassidim-Lloyd (HHL) linear solver needs.
+    `density_matrix()` gives the density matrix. With a `Reset`, a `Channel` or noise, the
+    circuit runs on the density matrix: `run()` gives \(\mathrm{Tr}(\rho O)\), the
+    probabilities are its diagonal, `statevector()` raises `NotImplementedError`, and
+    `jacobian` is `None`, so that the gradients come from the parameter-shift rule.
     """
 
     # The adjoint `jacobian` accepts a 2-D inputs batch and returns batched
@@ -473,6 +635,22 @@ class NumpyCompiled(CompiledCircuit):
         self._spec = circuit
         self._observables = list(observables)
         self._n = circuit.n_qubits
+        self._noise = config.noise
+        if self._noise is not None:
+            _check_noisy_gates(circuit.gates)
+        self._mixed = self._noise is not None or any(
+            gate.name in ("Reset", "Channel") for gate in circuit.gates
+        )
+        if self._mixed:  # the adjoint needs a pure state: shift the parameters instead
+            self.jacobian = None
+
+    def _require_pure(self, method: str) -> None:
+        """Raise for `method` when the circuit runs on the density matrix."""
+        if self._mixed:
+            raise NotImplementedError(
+                f"{method}() needs a pure state, and a circuit with noise, a Reset or "
+                "a Channel runs on the density matrix; use density_matrix() or run()."
+            )
 
     # ---- forward ----
 
@@ -510,12 +688,14 @@ class NumpyCompiled(CompiledCircuit):
             return _rotation_matrix("RY", float(angle))
         return _rotation_matrix_batch("RY", np.asarray(angle))
 
-    def _walk(self, state, weights, resolve_inputs, apply_single, apply_cnot, lead):
-        """Apply the circuit's gates to ``state`` using the injected single or
-        batched single-qubit/CNOT primitives plus the lead-aware multi-qubit
-        helpers. ``lead`` is 0 (single) or 1 (batched). The gate dispatch lives
-        here once."""
-        for gate in self._spec.gates:
+    def _walk(
+        self, state, weights, resolve_inputs, apply_single, apply_cnot, lead, gates=None
+    ):
+        """Apply the circuit's gates (or ``gates``) to ``state`` using the injected
+        single or batched single-qubit/CNOT primitives plus the lead-aware
+        multi-qubit helpers. ``lead`` is 0 (single) or 1 (batched). The gate
+        dispatch lives here once."""
+        for gate in self._spec.gates if gates is None else gates:
             name = gate.name
             match name:
                 case "CNOT":
@@ -657,11 +837,143 @@ class NumpyCompiled(CompiledCircuit):
         ]
         return np.stack(columns, axis=1)  # (B, n_obs)
 
+    # ---- density matrix ----
+
+    @cached_property
+    def _density_steps(self) -> list[tuple]:
+        """The density-matrix walk: `(gate, conjugate)` pairs and `(superoperator, axes)`.
+
+        After each gate come the channels of Aer's noise model on the gate's qubits.
+        `CRY` is split as Qiskit translates it, and the matrix gates stay exact.
+        Without noise, runs of gates with fixed angles, such as a reservoir block,
+        become one matrix where that is cheaper (`_fuse_fixed_runs`).
+        """
+        n, noise = self._n, self._noise
+        channels = {k: _superoperator(noise.kraus(k)) for k in (1, 2)} if noise else {}
+
+        def legs(qubits):
+            return [q + 1 for q in qubits] + [q + n + 1 for q in qubits]
+
+        steps: list[tuple] = []
+        gates = self._spec.gates if noise else _fuse_fixed_runs(self._spec.gates)
+        for gate in gates:
+            if gate.name == "Reset":
+                steps.append((_RESET, legs(gate.qubits)))
+                continue
+            if gate.name == "Channel":
+                kraus = _kraus_arrays(gate.data)
+                steps.append((_superoperator([kraus]), legs(gate.qubits)))
+                continue
+            if gate.name == "AmplitudeEncoding":
+                matrix = state_prep_unitary(_data_to_array(gate.data[0]))
+                matrix = matrix.conj().T if gate.adjoint else matrix
+                gate = Gate("QubitUnitary", gate.qubits, data=(_array_to_data(matrix),))
+            parts = [gate]
+            if gate.name == "CRY" and noise:
+                target, half = gate.qubits[1], gate.params[0] * 0.5
+                parts = [
+                    Gate("RY", (target,), (half,)),
+                    Gate("CNOT", gate.qubits),
+                    Gate("RY", (target,), (negate_parameter(half),)),
+                    Gate("CNOT", gate.qubits),
+                ]
+            for part in parts:
+                steps.append((part, _conjugate(part, n)))
+                if noise and part.name != "QubitUnitary":
+                    steps.append((channels[len(part.qubits)], legs(part.qubits)))
+        return steps
+
+    def _density_map(self, read, weights, inputs, start=None) -> np.ndarray:
+        """`read` of the density matrices `(b, D, D)` after the circuit, chunk by chunk.
+
+        `inputs` is 2-D, `start` is `None` or one flat start per row, and the results
+        of the chunks are concatenated.
+        """
+        batch, dim = len(inputs), 1 << self._n
+        chunk = max(1, _DENSITY_BATCH // dim**2)
+        out = None
+        for i in range(0, batch, chunk):
+            rows = inputs[i : i + chunk]
+            if start is None:
+                rho = np.zeros((len(rows), dim * dim), dtype=np.complex128)
+                rho[:, 0] = 1.0
+            else:
+                rho = start[i : i + chunk]
+            rho = rho.reshape((len(rows),) + (2,) * (2 * self._n))
+            for step in self._density_steps:
+                if isinstance(step[0], Gate):
+                    rho = self._walk(
+                        rho,
+                        weights,
+                        rows.T,
+                        _apply_single_batch,
+                        _apply_cnot_batch,
+                        1,
+                        step,
+                    )
+                else:
+                    rho = _apply_unitary_axes(rho, *step)
+            part = read(rho.reshape(len(rows), dim, dim))
+            if out is None:  # filled in place, so the batch is never held twice
+                out = np.empty((batch,) + part.shape[1:], dtype=part.dtype)
+            out[i : i + chunk] = part
+        return out
+
+    def _density_values(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
+        r"""\(\mathrm{Tr}(\rho O)\) of each observable, for 1-D or 2-D `inputs`."""
+
+        def values(rho):
+            return _density_traces(rho, self._observables, self._n)
+
+        out = self._density_map(values, weights, np.atleast_2d(inputs))
+        return out if inputs.ndim == 2 else out[0]
+
+    def density_matrix(
+        self, weights: np.ndarray, inputs: np.ndarray, initial_state=None
+    ) -> np.ndarray:
+        r"""Return the density matrix after the circuit, with the noise of the config.
+
+        Qubit 0 is the most significant bit of the row and column indices. A 2-D
+        `inputs` batch evolves in chunks of at most \(2^{22}\) entries and returns an
+        array of shape `(B, 2**n_qubits, 2**n_qubits)`. `initial_state`, in the
+        same order as the result, is one density matrix, or one for each row of a
+        batch.
+
+        Args:
+            weights (np.ndarray): The parameter vector (1-D).
+            inputs (np.ndarray): The input features: 1-D for one sample, or 2-D
+                with a leading batch axis.
+            initial_state (np.ndarray | None): The density matrix to evolve from,
+                \(|0 \cdots 0\rangle\langle 0 \cdots 0|\) by default, or one for each row
+                of a batch.
+                Default: `None`.
+
+        Returns:
+            The density matrix, of shape `(2**n_qubits, 2**n_qubits)`, or
+                `(B, 2**n_qubits, 2**n_qubits)` for a batch.
+
+        Raises:
+            ValueError: If `initial_state` has the wrong shape, is not Hermitian, or
+                its trace is not 1. Positivity is not checked.
+        """
+        weights = np.asarray(weights, dtype=np.float64)
+        inputs = np.asarray(inputs, dtype=np.float64)
+        rows = inputs if inputs.ndim == 2 else inputs[None]
+        start = None
+        if initial_state is not None:
+            batch = len(rows) if inputs.ndim == 2 else None
+            start = _validate_density(initial_state, self._n, batch)
+            start = start.reshape(len(rows), -1)
+        out = self._density_map(lambda rho: rho, weights, rows, start)
+        return out if inputs.ndim == 2 else out[0]
+
     def run(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
-        """Evaluate the circuit and return one expectation value per observable.
+        r"""Evaluate the circuit and return one expectation value per observable.
 
         It follows the `CompiledCircuit` contract: the result has shape `(n_obs,)`
-        when `weights` and `inputs` are both 1-D, and `(B, n_obs)` otherwise.
+        when `weights` and `inputs` are both 1-D, and `(B, n_obs)` otherwise. With a
+        `Reset`, a `Channel` or noise, the values are \(\mathrm{Tr}(\rho O)\) of the
+        density matrix.
 
         Args:
             weights (np.ndarray): The parameter vector: 1-D for one sample, or 2-D
@@ -676,8 +988,12 @@ class NumpyCompiled(CompiledCircuit):
         inputs = np.asarray(inputs, dtype=np.float64)
         # Fast path: shared weights + a batch of inputs -> one vectorized sweep.
         if weights.ndim == 1 and inputs.ndim == 2:
-            return self._run_batch(weights, inputs)
-        return batch_call(self._run_one, weights, inputs)
+            return (self._density_values if self._mixed else self._run_batch)(
+                weights, inputs
+            )
+        return batch_call(
+            self._density_values if self._mixed else self._run_one, weights, inputs
+        )
 
     def zero_state_probability(self, weights: np.ndarray, inputs: np.ndarray) -> float:
         r"""Return the probability of measuring the state \(|0 \cdots 0\rangle\).
@@ -692,10 +1008,11 @@ class NumpyCompiled(CompiledCircuit):
         Returns:
             The probability, a float in \([0, 1]\).
         """
-        state = self._evolve(
-            np.asarray(weights, dtype=np.float64),
-            np.asarray(inputs, dtype=np.float64),
-        )
+        weights = np.asarray(weights, dtype=np.float64)
+        inputs = np.asarray(inputs, dtype=np.float64)
+        if self._mixed:
+            return float(self.zero_state_probabilities(weights, inputs[None])[0])
+        state = self._evolve(weights, inputs)
         amplitude = state.reshape(-1)[0]
         return float((amplitude.conjugate() * amplitude).real)
 
@@ -716,10 +1033,11 @@ class NumpyCompiled(CompiledCircuit):
         Returns:
             The probabilities, one for each row, of shape `(B,)`.
         """
-        state = self._evolve_batch(
-            np.asarray(weights, dtype=np.float64),
-            np.asarray(inputs, dtype=np.float64),
-        )
+        weights = np.asarray(weights, dtype=np.float64)
+        inputs = np.asarray(inputs, dtype=np.float64)
+        if self._mixed:
+            return self._density_map(lambda rho: rho[:, 0, 0].real, weights, inputs)
+        state = self._evolve_batch(weights, inputs)
         amplitudes = state.reshape(state.shape[0], -1)[:, 0]  # (B,)
         return (amplitudes.conjugate() * amplitudes).real
 
@@ -748,7 +1066,12 @@ class NumpyCompiled(CompiledCircuit):
         Returns:
             The statevector, of shape `(2**n_qubits,)`, or `(B, 2**n_qubits)` for
                 a batch.
+
+        Raises:
+            NotImplementedError: If the circuit has a `Reset` or a `Channel`, or the
+                config has noise, because the state is then a density matrix.
         """
+        self._require_pure("statevector")
         weights = np.asarray(weights, dtype=np.float64)
         inputs = np.asarray(inputs, dtype=np.float64)
         if weights.ndim == 1 and inputs.ndim == 2:
@@ -770,12 +1093,17 @@ class NumpyCompiled(CompiledCircuit):
             inputs (np.ndarray): The input features of one sample (1-D).
 
         Returns:
-            The probabilities, of shape `(2**n_qubits,)`.
+            The probabilities, of shape `(2**n_qubits,)`. With a `Reset`, a
+                `Channel` or noise, they are the diagonal of the density matrix.
         """
-        state = self._evolve(
-            np.asarray(weights, dtype=np.float64),
-            np.asarray(inputs, dtype=np.float64),
-        )
+        weights = np.asarray(weights, dtype=np.float64)
+        inputs = np.asarray(inputs, dtype=np.float64)
+        if self._mixed:
+            diagonal = self._density_map(
+                lambda rho: np.diagonal(rho, axis1=1, axis2=2).real, weights, inputs[None]
+            )
+            return np.clip(diagonal[0], 0.0, None)
+        state = self._evolve(weights, inputs)
         amplitudes = state.reshape(-1)
         return np.abs(amplitudes) ** 2
 
@@ -994,7 +1322,7 @@ class NumpyCompiled(CompiledCircuit):
 
 
 class NumpySimulator:
-    r"""The provider for the reference NumPy statevector simulator.
+    r"""The provider for the reference NumPy simulator.
 
     It is registered automatically as `"numpy"`. It uses only NumPy and no
     optional dependency, so it is always available.
@@ -1029,13 +1357,14 @@ class NumpySimulator:
     def capabilities(self) -> Capabilities:
         """What this backend supports.
 
-        It runs every gate of the library, evaluates a batch of inputs in one
-        call, returns exact expectation values only (it does not sample shots),
-        and has no limit on the number of qubits. See
-        [`Capabilities`][eigenkit.core.provider.Capabilities].
+        It runs every gate of the library, and `Reset` and `Channel` on the density
+        matrix, evaluates a batch of inputs in one call, returns exact expectation
+        values only (it does not sample shots), and has no limit on the number of
+        qubits.
+        See [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         return Capabilities(
-            supported_gates=ALL_GATES,
+            supported_gates=ALL_GATES | {"Reset", "Channel"},
             # The forward path evolves a whole batch of inputs in one vectorized
             # sweep (leading batch axis on the state tensor).
             supports_batching=True,

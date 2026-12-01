@@ -41,13 +41,14 @@ X, y = data["X"], data["y"]
 | `split` | `bool` | `True` | With `True`, the data is split into `X_train` and `X_test`. With `False`, the whole dataset is returned as `X` and `y`. |
 | `test_size` | `float` | `0.2` | The fraction of the samples held out for the test split. |
 | `validation_size` | `float` | `0.0` | The fraction of the samples held out for validation. Any value above `0` adds `X_val` and `y_val`. |
-| `random_state` | `int \| None` | `42` | The seed of the split, and of the generator for the synthetic datasets. With `None`, the split is not seeded. It does not affect the split of the `timeseries` datasets, which always follows the time order without shuffling. |
+| `random_state` | `int \| None` | `42` | The seed of the generator for the synthetic datasets, and of the split unless `split_random_state` is set. With `None`, they are not seeded. It does not affect the split of the `timeseries` datasets, which always follows the time order without shuffling. |
+| `split_random_state` | `int \| None` | `None` | The seed of the train, validation and test split. With `None`, the split uses `random_state`. `load_dataset("fourier_series", random_state=0, split_random_state=42, test_size=0.3)` draws the coefficients with seed 0 and splits with seed 42. It does not affect the `timeseries` datasets. |
 | `cache_dir` | `str \| None` | `None` | The directory where the downloaded datasets are stored. With `None`, it is the `EIGENKIT_DATA_DIR` environment variable when it is set, and `~/.eigenkit/datasets` otherwise. |
 
 ## Available datasets
 
-The registry holds twelve datasets. The Reference column names the loader or the
-generator that produces the data.
+The registry holds twenty datasets. The Reference column names the loader or the
+generator that produces the data, and the source of the data or of its equations.
 
 | Dataset | Task | Description | Reference |
 |---|---|---|---|
@@ -60,9 +61,17 @@ generator that produces the data.
 | `diabetes` | regression | The task is to predict a score of disease progression from `10` features. | `sklearn.datasets.load_diabetes` |
 | `california_housing` | regression | The task is to predict the median house value from `8` features. | `sklearn.datasets.fetch_california_housing` |
 | `concrete` | regression | The compressive strength of concrete, in megapascals. The task is to predict it from `8` features: the amounts of cement, slag, fly ash, water, superplasticiser, coarse aggregate and fine aggregate, and the age of the concrete. | [UC Irvine Machine Learning Repository, dataset 165](https://archive.ics.uci.edu/dataset/165/concrete+compressive+strength), by I-Cheng Yeh, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence, downloaded from a [hosted CSV file](https://kit.eigenorbit.com/datasets/concrete.csv) |
+| `fourier_series` | regression | A random Fourier series on \([0, 2\pi)\), at `5000` evenly spaced points, with the frequencies `0` to `364`, which six copies of the exponential encoding represent. The task is to predict the value of the series at a point. Each `random_state` draws new coefficients. `load_dataset("fourier_series", random_state=0, split_random_state=42, test_size=0.3)` gives the task of Domingo et al., with the coefficients from seed `0` and the split from seed `42`. | `generate_fourier_series`, from Eq. 19 of [Domingo et al.](https://arxiv.org/abs/2607.09445) |
+| `lih_ground_states` | regression | Ground states of the LiH molecule on `8` qubits for `300` bond lengths from `0.50` to `3.49` atomic units. Each row holds the `256` real amplitudes of a state in eigenkit's qubit order, so it goes to `AmplitudeEncoding` as it is. The target is the gap between the first excited energy and the ground energy, in hartree. The published test block, rows `60` to `149`, makes the model extrapolate. | Sect. IV A of [Domingo et al.](https://arxiv.org/abs/2301.06814), downloaded from a [hosted CSV file](https://kit.eigenorbit.com/datasets/lih_ground_states.csv) |
 | `sine_wave` | timeseries | A sine wave with noise. The task is to predict the next value from a window of past values. | `generate_timeseries(kind="sine")` |
 | `ar_process` | timeseries | A synthetic autoregressive process of order `1`, written AR(1). Its dependence over time is more realistic than that of a sine wave. | `generate_timeseries(kind="ar")` |
 | `beijing_pm25` | timeseries | The hourly air quality in Beijing. The task is to predict the concentration of fine particulate matter (PM2.5) from the weather and the wind direction. | [UC Irvine Machine Learning Repository, dataset 381](https://archive.ics.uci.edu/dataset/381/beijing+pm2+5+data), by Song Xi Chen, under the [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) licence, downloaded from a [hosted CSV file](https://kit.eigenorbit.com/datasets/beijing_pm25.csv) |
+| `narma10` | timeseries | A NARMA-10 series. A random input, uniform on \([0, 0.2]\) as in [Fujii and Nakajima](https://arxiv.org/abs/1602.08159), drives a nonlinear autoregressive moving average of order `10`, and the task is to predict its output from the inputs so far. Persistence, which predicts the previous output, has an NRMSE of \(1.07 \pm 0.04\) over seeds on `1000` steps. `generate_narma(input_range=(0, 0.5))` gives the classic NARMA-10 (Atiya and Parlos, IEEE Trans. Neural Networks 2000), on which persistence has \(0.88 \pm 0.06\). Each `random_state` gives a new series. | `generate_narma`, from Eq. 5 and Table 2 of [Wringe et al.](https://arxiv.org/abs/2405.06561) |
+| `mackey_glass` | timeseries | The Mackey-Glass series with a delay of `17`, squashed with \(\tanh(x - 1)\). The task is to predict the value `84` steps ahead from the series so far. Each `random_state` draws a new history before the start. | `generate_mackey_glass`, from Eqs. 11 to 13 of [Wringe et al.](https://arxiv.org/abs/2405.06561) |
+| `lorenz63` | timeseries | A trajectory of the Lorenz-63 system, sampled every `0.025` time units. Each row holds the three coordinates, and the task is to predict the next state, so the target has three columns. Each `random_state` starts from another point of the attractor. | `generate_lorenz63`, from Eq. 7 of [Gauthier et al.](https://arxiv.org/abs/2106.07688) |
+| `memory_task` | timeseries | A white-noise input, uniform on \([-1, 1]\). The task is to return the input of one step earlier: a model that remembers its input fits it. | `generate_memory_task`, from Eqs. 21 and 22 of [Wringe et al.](https://arxiv.org/abs/2405.06561) |
+| `santafe_laser` | timeseries | The intensity of a far-infrared laser, `10093` integer values from `0` to `255`: data set A of the Santa Fe time series competition and its continuation. The task is to predict the next value. | [Santa Fe laser time series](https://web.cecs.pdx.edu/mcnames/DataSets/index.html) from the data sets of James McNames, a benchmark in Sect. 5.7 of [Wringe et al.](https://arxiv.org/abs/2405.06561), downloaded from a [hosted CSV file](https://kit.eigenorbit.com/datasets/santafe_laser.csv) |
+| `santafe_respiration` | timeseries | The chest volume of a patient with sleep apnoea, sampled twice a second, `34000` integer values: data set B of the Santa Fe time series competition. The task is to predict the next value. | Rigney et al., in *Time Series Prediction*, Weigend and Gershenfeld (eds.), Addison-Wesley 1993, from [PhysioNet](https://doi.org/10.13026/C20W2T), under the [ODC Attribution License v1.0](https://opendatacommons.org/licenses/by/1-0/), downloaded from a [hosted CSV file](https://kit.eigenorbit.com/datasets/santafe_respiration.csv) |
 
 `list_datasets()` returns the same list when your code runs, with all the metadata
 of each dataset:
@@ -103,12 +112,41 @@ from eigenkit.datasets import (
     generate_checkerboard,
     generate_regression,
     generate_timeseries,
+    generate_narma,
+    generate_mackey_glass,
+    generate_lorenz63,
+    generate_memory_task,
+    generate_fourier_series,
 )
 
 X, y = generate_moons(random_state=0)
 X, y = generate_circles(random_state=42)
 X, y = generate_regression(random_state=7)
 X, y = generate_ad_hoc(n_samples=200, n_qubits=2, gap=0.3, random_state=0)
+```
+
+Three generators take their own settings:
+
+- `generate_narma` draws the input from `input_range`. With `fourier_copies=c`, it
+  draws the input uniform on \([0, 2\pi)\). A random Fourier series of that input,
+  rescaled to \([0, 0.5]\), drives the recursion. It has the frequencies of `c` copies
+  of the exponential encoding.
+- `generate_memory_task` returns the input `delay` steps earlier as the target.
+- `generate_fourier_series` uses the frequencies of `copies` copies of the exponential
+  encoding.
+
+Each of the three returns inputs of shape `(n_samples, 1)` and targets of shape
+`(n_samples,)`:
+
+```python
+X, y = generate_narma(n_samples=500, input_range=(0.0, 0.5), random_state=0)
+print(X.shape, y.shape)  # (500, 1) (500,)
+X, y = generate_narma(n_samples=500, fourier_copies=2, random_state=0)
+print(X.shape, y.shape)  # (500, 1) (500,)
+X, y = generate_memory_task(n_samples=500, delay=3, random_state=0)
+print(X.shape, y.shape)  # (500, 1) (500,)
+X, y = generate_fourier_series(n_samples=200, copies=4, random_state=0)
+print(X.shape, y.shape)  # (200, 1) (200,)
 ```
 
 `generate_ad_hoc` builds the "ad hoc" dataset of

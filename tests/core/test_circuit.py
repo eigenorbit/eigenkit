@@ -472,6 +472,45 @@ class TestSubmitDispatch:
         assert StubCompiled.received == ((1,), (0,))
 
 
+class TestSampleBasis:
+    """`Circuit.sample` turns `basis` into one letter per qubit for the backend."""
+
+    @pytest.fixture
+    def circuit(self, ir):
+        circuit = Circuit(ir, all_z(2), "numpy", "numpy")
+
+        class StubCompiled:
+            def sample(self, w, x, basis=None):
+                return {"basis": basis}
+
+        circuit.compiled = StubCompiled()
+        return circuit
+
+    @pytest.mark.parametrize(
+        "basis,expected",
+        [
+            ("X", ("X", "X")),
+            ("ZX", ("Z", "X")),
+            ("x", ("X", "X")),
+            ("zx", ("Z", "X")),
+            (["Y", "I"], ("Y", "I")),
+            (("Z", "Z"), ("Z", "Z")),
+        ],
+    )
+    def test_forms(self, circuit, weights, inputs, basis, expected):
+        assert circuit.sample(weights, inputs, basis=basis) == {"basis": expected}
+
+    @pytest.mark.parametrize("basis", ["", "ZXY", ["X", "Y", "Z"]])
+    def test_wrong_length(self, circuit, weights, inputs, basis):
+        with pytest.raises(ValueError, match="one letter or 2 letters"):
+            circuit.sample(weights, inputs, basis=basis)
+
+    @pytest.mark.parametrize("basis", ["Q", "XA", ["XY", "Z"]])
+    def test_unknown_letter(self, circuit, weights, inputs, basis):
+        with pytest.raises(ValueError, match="X, Y, Z or I"):
+            circuit.sample(weights, inputs, basis=basis)
+
+
 class TestEmptyObservableIsRejectedOnce:
     """An observable with no Pauli terms cannot be measured.
 

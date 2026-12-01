@@ -120,6 +120,9 @@ nav:
     - Quantum Kernels: user-guide/kernels.md
     - QML: user-guide/qml.md
     - Reservoir Computing: user-guide/reservoir.md
+    - Reservoir Diagnostics: user-guide/reservoir-diagnostics.md
+    - Noise and Reset: user-guide/reservoir-noise.md
+    - Weak Readout and Back-Action: user-guide/reservoir-weak-readout.md
     - Photonic Circuits (Perceval): user-guide/photonics.md
     - Orthogonal Networks: user-guide/orthogonal.md
     - Algorithms: user-guide/algorithms.md
@@ -136,7 +139,7 @@ nav:
     - "VQE: Ground-State Energies": algorithms/vqe.md
     - "QSVC / QSVR: Quantum Kernels": algorithms/qsvc-qsvr.md
     - "HQNN: Hybrid Neural Networks": algorithms/hqnn.md
-    - "Quantum Reservoir Computing": algorithms/reservoir.md
+    - "QRC: Quantum Reservoir Computing": algorithms/reservoir.md
     - "Orthogonal Networks": algorithms/orthogonal-networks.md
     - References: algorithms/references.md
   - Usage Examples:
@@ -156,7 +159,12 @@ nav:
       - QSVC HPO on Iris: examples/hpo-qsvc-iris.md
       - Benchmark on Iris: examples/benchmark-iris.md
     - Reservoir Computing:
-      - Quantum Reservoir Memory: examples/reservoir-memory.md
+      - Memory and Nonlinearity of a Quantum Reservoir: examples/reservoir-capacity.md
+      - Forecasting a Chaotic Series with a Quantum Reservoir: examples/reservoir-chaos.md
+      - A Quantum Reservoir on Real Hardware: examples/reservoir-hardware.md
+      - Data Encoding and the Fourier Spectrum of a Quantum Reservoir: examples/reservoir-encoding.md
+      - Forecasting a Real Laser with a Quantum Reservoir: examples/reservoir-laser.md
+      - Predicting a Molecular Energy Gap with a Quantum Extreme Learning Machine: examples/reservoir-lih.md
     - Orthogonal Networks:
       - Certified Classifier from Orthogonal Layers: examples/orthogonal-certified-training.md
       - Certified Fine-Tuning with Butterfly Adapters: examples/orthogonal-certified-fine-tuning.md

@@ -427,3 +427,60 @@ class TestSignificancePowerIsPerComparison:
         ]
         result = BenchmarkResult(raw=raw)
         assert result._significance_pair_counts("accuracy", "A") == {"B": 3}
+
+
+def _seed_values(model, values, seeds=None):
+    seeds = range(len(values)) if seeds is None else seeds
+    return [
+        {"model": model, "seed": seed, "metric": "nrmse", "value": value}
+        for seed, value in zip(seeds, values)
+    ]
+
+
+def _loop_interval(values, n_resamples, level=0.95, random_state=42):
+    rng = np.random.default_rng(random_state)
+    values = np.asarray(values)
+    means = [
+        values[rng.integers(0, len(values), len(values))].mean()
+        for _ in range(n_resamples)
+    ]
+    low, high = np.quantile(means, [(1 - level) / 2, (1 + level) / 2])
+    return values.mean(), low, high
+
+
+def test_bootstrap_interval_with_a_reference_resamples_the_paired_differences():
+    reference = [0.9, 0.7, 0.8, 0.95, 0.6, 0.85]
+    other = [0.5, 0.45, 0.6, 0.4, 0.55, 0.52]
+    raw = _seed_values("ref", reference)
+    raw += _seed_values("other", other + [9.0], range(7))
+    interval = BenchmarkResult(raw=raw).bootstrap_interval(
+        "nrmse", reference="ref", n_resamples=500, level=0.9
+    )
+    assert list(interval.columns) == ["mean", "low", "high"]
+    assert list(interval.index) == ["other"]  # seed 6 has no reference value
+    differences = np.array(other) - np.array(reference)
+    np.testing.assert_allclose(
+        interval.loc["other"], _loop_interval(differences, 500, level=0.9), atol=1e-12
+    )
+
+
+def test_table_with_interval_shows_the_bootstrap_interval():
+    result = BenchmarkResult(raw=_seed_values("a", [0.9, 0.7, 0.8, 0.95]))
+    mean, low, high = result.bootstrap_interval("nrmse").loc["a"]
+    assert f"{mean:.3f} [{low:.3f}, {high:.3f}]" in result.table(interval=True)
+
+
+@pytest.mark.parametrize(
+    "kwargs, message",
+    [
+        ({"metric": "r2"}, "No results"),
+        ({"reference": "c"}, "reference"),
+        ({"level": 1.0}, "level"),
+    ],
+)
+def test_bootstrap_interval_rejects_invalid_arguments(kwargs, message):
+    result = BenchmarkResult(
+        raw=_seed_values("a", [0.9, 0.7]) + _seed_values("b", [0.5, 0.4])
+    )
+    with pytest.raises(ValueError, match=message):
+        result.bootstrap_interval(**{"metric": "nrmse", **kwargs})

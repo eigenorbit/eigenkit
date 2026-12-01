@@ -3,6 +3,7 @@ import time
 import numpy as np
 import pytest
 
+from eigenkit.benchmark import direction_accuracy
 from eigenkit.benchmark._metrics import (
     collect_metric_directions,
     compute_metrics,
@@ -175,3 +176,37 @@ def test_metric_specs_reject_invalid_objects_and_unknown_strings():
             ["not_a_metric"],
             task="classification",
         )
+
+
+def _nrmse(y_true, y_pred):
+    return compute_metrics(y_true, y_pred, None, ["nrmse"], task="regression")["nrmse"]
+
+
+def test_nrmse_of_two_outputs_divides_by_the_root_of_the_summed_variances():
+    rng = np.random.default_rng(1)
+    y_true = rng.normal(size=(40, 2)) * [1.0, 5.0]
+    y_pred = y_true + rng.normal(size=(40, 2))
+    squared = [np.mean((y_true[:, j] - y_pred[:, j]) ** 2) for j in range(2)]
+    expected = np.sqrt(sum(squared) / (np.var(y_true[:, 0]) + np.var(y_true[:, 1])))
+    assert _nrmse(y_true, y_pred) == pytest.approx(expected, abs=1e-12)
+
+
+def test_predictions_are_read_in_the_shape_of_the_targets():
+    y = np.arange(5.0)
+    assert _nrmse(y[:, None], y) == 0.0
+    assert direction_accuracy().fn(y[:, None], y) == 1.0
+
+
+def test_direction_accuracy_counts_up_flat_and_down_moves_with_a_threshold():
+    metric = direction_accuracy(threshold=0.05)
+    y_true = np.array([1.0, 1.2, 1.2, 1.0, 1.02])  # up, flat, down, flat
+    y_pred = np.array([9.0, 1.3, 1.1, 0.8, 1.04])  # up, down, down, flat
+    assert metric.fn(y_true, y_pred) == 0.75
+    assert metric.direction == "higher"
+    repeat_last = np.r_[y_true[0], y_true[:-1]]
+    assert metric.fn(y_true, repeat_last) == 0.5  # the share of flat moves
+
+
+def test_direction_accuracy_rejects_a_negative_threshold():
+    with pytest.raises(ValueError, match="threshold"):
+        direction_accuracy(threshold=-0.1)

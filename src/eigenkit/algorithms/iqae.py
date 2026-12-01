@@ -11,7 +11,7 @@ from ..core._results import ValueEquality
 from ..core.blocks import Grover, QubitUnitary, assemble
 from ..core.circuit import Circuit, ProviderSpec
 from ..core.ir import CircuitSpec, Observable
-from ..core.provider import resolve_provider
+from ..core.provider import resolve_provider, without_barriers
 from ..core.solver import BaseQuantumSolver
 from ._provider_checks import (
     check_amplitude_encoding_adjoint,
@@ -416,6 +416,7 @@ class IQAE(BaseQuantumSolver):
             n_weights=oracle_spec.n_weights,
             n_inputs=oracle_spec.n_inputs,
             gates=a_gates + q_gates * m_k,
+            input_maps=oracle_spec.input_maps,
         )
 
     def _measure_ancilla_counts(
@@ -595,7 +596,7 @@ def _provider_sample_ancilla(
 
     @qml.qnode(dev)
     def _sample(weights, inputs):
-        for gate in spec.gates:
+        for gate in without_barriers(spec, backend.capabilities).gates:
             _apply_gate(gate, weights, inputs)
         return qml.sample(wires=ancilla)
 

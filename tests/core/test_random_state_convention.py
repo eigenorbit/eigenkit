@@ -31,6 +31,19 @@ from eigenkit.datasets._synthetic import (
     generate_timeseries,
 )
 from eigenkit.optimization import QAOA
+from eigenkit.reservoir import (
+    Haar,
+    RandomGates,
+    RandomGraphPhases,
+    RandomHamiltonian,
+    RandomPhases,
+    RandomRotations,
+    RYRing,
+    information_processing_capacity,
+    majorization,
+    memory_capacity,
+    reservoir_report,
+)
 
 
 SRC = os.path.join("src", "eigenkit")
@@ -45,6 +58,17 @@ SEEDED_FUNCTIONS = [
     generate_regression,
     generate_timeseries,
     minimize_expectation,
+    majorization,
+    memory_capacity,
+    information_processing_capacity,
+    reservoir_report,
+    RandomGates.sample,
+    RandomHamiltonian.sample,
+    RandomPhases.sample,
+    RandomGraphPhases.sample,
+    RYRing.sample,
+    RandomRotations.sample,
+    Haar.sample,
 ]
 CONSTRUCTORS = [QAOA, VQE, IQAE, PortfolioRiskEstimator]
 

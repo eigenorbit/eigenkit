@@ -354,6 +354,14 @@ class TestSampling:
         counts = circuit.sample(np.zeros(0), np.zeros(0))
         assert max(counts, key=counts.get) == "100"
 
+    def test_x_basis_on_plus_gives_mostly_zeros(self, fake_backend):
+        builder = CircuitBuilder(n_qubits=2)
+        builder.h(0)
+        circuit = _circuit(builder.build(), all_z(2), fake_backend)
+        counts = circuit.sample(np.zeros(0), np.zeros(0), basis="XZ")
+        assert sum(counts.values()) == 4000
+        assert counts.get("00", 0) > 0.8 * 4000
+
     def test_probabilities_are_a_distribution(self, fake_backend, blocks):
         circuit = _circuit(blocks, all_z(2), fake_backend)
         probabilities = circuit.probabilities(
@@ -548,3 +556,89 @@ class TestQuantumKernelOnIQM:
         kernel = self._kernel(fake_backend, shots=100)
         with pytest.raises(NotImplementedError, match="job history"):
             kernel.retrieve_kernel_matrix("job", n_x=3)
+
+
+class TestSuccessEstimate:
+    """The estimate reads the error rates of the device qubits each gate runs on."""
+
+    @staticmethod
+    def _garnet():
+        from iqm.qiskit_iqm.fake_backends.fake_garnet import IQMFakeGarnet
+
+        return IQMFakeGarnet()
+
+    def test_every_cz_finds_its_coupler_and_the_estimate_follows_the_profile(self):
+        from iqm.qiskit_iqm.qiskit_to_iqm import serialize_instructions
+
+        from eigenkit.core.backends._kernel_support import physical_indices
+        from eigenkit.datasets._synthetic import _zz_feature_map_spec
+
+        backend = self._garnet()
+        circuit = Circuit(
+            _zz_feature_map_spec(4, reps=2),
+            provider=IQMConfig(
+                backend_instance=backend, optimization_level=3, seed_transpiler=0
+            ),
+        )
+        transpiled = circuit.transpiled_circuit()
+        couplers = {frozenset(edge) for edge in backend.coupling_map.get_edges()}
+        physical = physical_indices(transpiled)
+        cz = [
+            frozenset(physical[q] for q in instruction.qubits)
+            for instruction in transpiled.data
+            if instruction.operation.name == "cz"
+        ]
+        assert cz and all(pair in couplers for pair in cz)
+
+        # The product over the instructions that IQM's serializer submits, with
+        # the rates of the qubits named in each instruction.
+        profile = backend.error_profile
+        single = profile.single_qubit_gate_depolarizing_error_parameters["prx"]
+        double = profile.two_qubit_gate_depolarizing_error_parameters["cz"]
+        names = {i: backend.index_to_qubit_name(i) for i in range(backend.num_qubits)}
+        bound = transpiled.assign_parameters(dict.fromkeys(transpiled.parameters, 0.3))
+        expected = 1.0
+        for instruction in serialize_instructions(bound, qubit_index_to_name=names):
+            locus = tuple(instruction.locus)
+            if instruction.name == "prx":
+                expected *= 1.0 - single[locus[0]] / 2
+            elif instruction.name == "cz":
+                expected *= 1.0 - 0.75 * double.get(locus, double.get(locus[::-1]))
+            elif instruction.name == "measure":
+                for qubit in locus:
+                    rates = profile.readout_errors[qubit]
+                    expected *= 1.0 - 0.5 * (rates["0"] + rates["1"])
+        estimate = circuit.resources()["estimated_success_probability"]
+        assert estimate == pytest.approx(expected, rel=1e-12)
+
+    def test_target_rates_are_read_on_the_device_qubits(self):
+        from qiskit import QuantumCircuit, QuantumRegister
+        from qiskit.converters import circuit_to_dag, dag_to_circuit
+        from qiskit.transpiler import InstructionProperties
+
+        from eigenkit.core.backends._kernel_support import (
+            _estimated_success_probability,
+        )
+
+        backend = self._garnet()
+        first, second = next(
+            locus for locus in backend.target["cz"] if set(locus) == {5, 10}
+        )
+        backend.target.update_instruction_properties(
+            "cz", (first, second), InstructionProperties(error=0.01)
+        )
+        # Built as IQM's transpiler builds its circuits: `circuit_to_dag` with a
+        # `qubit_order` puts the qubits in device order, and `find_bit` keeps the
+        # index each qubit had before (the `q` register after the ancillas).
+        n = backend.num_qubits
+        ancilla, q = QuantumRegister(n - 2, "ancilla"), QuantumRegister(2, "q")
+        circuit = QuantumCircuit(ancilla, q)
+        circuit.cz(q[0], q[1])
+        free = iter(ancilla)
+        order = [
+            q[0] if k == first else q[1] if k == second else next(free) for k in range(n)
+        ]
+        on_device = dag_to_circuit(circuit_to_dag(circuit, qubit_order=order))
+        assert _estimated_success_probability(on_device, backend) == pytest.approx(
+            0.99, rel=1e-12
+        )

@@ -57,6 +57,10 @@ GateName = Literal[
     "AmplitudeEncoding",
     "QubitUnitary",
     "ControlledQubitUnitary",
+    "Reset",
+    "Channel",
+    "Measure",
+    "Barrier",
 ]
 
 SINGLE_QUBIT_ROTATIONS: frozenset[str] = frozenset({"RX", "RY", "RZ", "PhaseShift"})
@@ -74,6 +78,26 @@ DATA_GATES: frozenset[str] = frozenset(
 ALL_GATES: frozenset[str] = (
     SINGLE_QUBIT_ROTATIONS | TWO_QUBIT_ROTATIONS | NON_PARAMETRIC_GATES | DATA_GATES
 )
+# `Reset` puts one qubit in |0>. It is a channel, not a unitary, so it stays out of
+# ALL_GATES, and only the providers that run it on a density matrix (NumPy, Aer's
+# density-matrix method) or with shots list it in their capabilities.
+# `Channel` applies the Kraus operators stored in `data`, one nested tuple per
+# operator, on its qubits (see `eigenkit.core.channels`). It is not a unitary either,
+# so it stays out of ALL_GATES too, and only the density-matrix simulators (NumPy,
+# Aer's density-matrix method, PennyLane's default.mixed, Braket's braket_dm and DM1)
+# and Aer's statevector method with shots list it. `validate_circuit` checks its
+# operators.
+# `Measure` measures one qubit in Z and writes the outcome to the classical bit
+# whose index is `data[0]`; the qubit is left in the measured state. It is neither
+# a unitary nor a channel on its own (the outcome is kept), so it stays out of
+# ALL_GATES. Only the providers that return the classical bits of every shot list
+# it: Aer with shots and Qiskit Runtime, through their `records()`, and PennyLane's
+# `default.qubit` with shots. `data=(bit, True)` measures and then resets the qubit to
+# |0>, which a provider without `Reset` can do through its measurement.
+# `Barrier` on its qubits does nothing to the state. It tells a compiler not to move
+# or merge gates across it, which matters on a device, where qubits idle and decay
+# between gates. The Qiskit providers list it; on any other provider `Circuit`
+# compiles the circuit without its barriers.
 
 # Non-parametric gates that are not their own inverse: the `adjoint` transform
 # maps each to its conjugate. Everything else (H, X, CNOT) is self-inverse.
@@ -429,7 +453,9 @@ class Gate:
             a `Constant`, a `WeightRef`, an `InputRef`, or an arithmetic
             combination of them.
         data: The constant arrays of the gates that carry data
-            (`AmplitudeEncoding`, `QubitUnitary` and `ControlledQubitUnitary`).
+            (`AmplitudeEncoding`, `QubitUnitary` and `ControlledQubitUnitary`), and
+            the Kraus operators of a `Channel`, one matrix per operator, and, for a
+            `Measure`, `(bit,)` or `(bit, True)` to reset the qubit after.
             They are stored as nested tuples so that the gate can still be hashed.
             The field is empty for every other gate. `_array_to_data` and
             `_data_to_array` convert between arrays and this form.
@@ -584,7 +610,7 @@ class Observable:
 
 @dataclass(frozen=True)
 class CircuitSpec:
-    """A whole circuit as data.
+    r"""A whole circuit as data.
 
     It holds the list of gates, the number of qubits, and the lengths of the weight
     and input vectors that the gates refer to. Every provider compiles this object,
@@ -599,12 +625,40 @@ class CircuitSpec:
         n_inputs: The length of the input vector that the gates refer to through
             `InputRef`.
         gates: The gates, in the order in which they are applied.
+        input_maps: The map that turns each input into the value its `InputRef`
+            reads, one entry per input: `None` for the input as it is, or
+            `"population"` for the angle \(2 \arcsin \sqrt{s}\) of an input
+            \(s \in [0, 1]\). `Circuit` applies the maps to the inputs before the
+            provider sees them, so providers only ever read angles. An empty tuple
+            leaves every input as it is.
     """
 
     n_qubits: int
     n_weights: int
     n_inputs: int
     gates: tuple[Gate, ...]
+    input_maps: tuple[str | None, ...] = ()
+
+    def __post_init__(self) -> None:
+        maps = tuple(self.input_maps)
+        if maps and len(maps) != self.n_inputs:
+            raise ValueError(
+                f"input_maps must have one entry per input ({self.n_inputs}), "
+                f"got {len(maps)}"
+            )
+        for value in maps:
+            if value is not None and value not in INPUT_MAPS:
+                raise ValueError(
+                    f"an input map must be None or one of {INPUT_MAPS}, got {value!r}"
+                )
+        # One spelling per circuit: no map at all is the empty tuple.
+        object.__setattr__(
+            self, "input_maps", maps if any(m is not None for m in maps) else ()
+        )
+
+
+# The maps an input can go through before a gate reads it; see `CircuitSpec`.
+INPUT_MAPS: tuple[str, ...] = ("population",)
 
 
 # ---- observable parsing ----
@@ -1014,6 +1068,7 @@ def shift_gate_angle(
         n_weights=circuit.n_weights,
         n_inputs=circuit.n_inputs,
         gates=tuple(new_gates),
+        input_maps=circuit.input_maps,
     )
 
 
@@ -1062,6 +1117,9 @@ def adjoint(circuit: CircuitSpec) -> CircuitSpec:
       transpose of the state-preparation unitary. The Qiskit backend does not
       support this adjoint: `Circuit` rejects such a circuit with a `ValueError`,
       and the backend itself raises `NotImplementedError`.
+    * **`Channel`**: a channel is not a unitary and has no inverse, so the transform
+      raises `ValueError`.
+    * **`Measure`** raises `ValueError` too, and a **`Barrier`** is kept as it is.
 
     Args:
         circuit (CircuitSpec): The circuit to invert.
@@ -1105,6 +1163,12 @@ def adjoint(circuit: CircuitSpec) -> CircuitSpec:
         elif gate.name in NON_PARAMETRIC_GATES:
             adjoint_name = _ADJOINT_NAME.get(gate.name, gate.name)
             flipped_gates.append(Gate(adjoint_name, gate.qubits, gate.params))
+        elif gate.name == "Channel":
+            raise ValueError("a Channel is not a unitary, so it has no adjoint")
+        elif gate.name == "Measure":
+            raise ValueError("a Measure is not a unitary, so it has no adjoint")
+        elif gate.name == "Barrier":
+            flipped_gates.append(gate)
         else:
             raise NotImplementedError(f"adjoint for gate '{gate.name}' not defined")
     return CircuitSpec(
@@ -1112,4 +1176,5 @@ def adjoint(circuit: CircuitSpec) -> CircuitSpec:
         n_weights=circuit.n_weights,
         n_inputs=circuit.n_inputs,
         gates=tuple(flipped_gates),
+        input_maps=circuit.input_maps,
     )

@@ -88,6 +88,14 @@ def _two_qubit(instruction) -> bool:
     return operation.num_qubits == 2 and operation.name not in ("barrier", "delay")
 
 
+def physical_indices(circuit) -> dict:
+    """The device qubit of each qubit of a transpiled circuit: its position in
+    `circuit.qubits`. IQM's transpiler puts the qubits in device order with
+    `circuit_to_dag(qubit_order=...)`, and there `find_bit` keeps the index each
+    qubit had before the reordering."""
+    return {qubit: index for index, qubit in enumerate(circuit.qubits)}
+
+
 def _estimated_success_probability(circuit, backend) -> float | None:
     """Product of `1 - error` over every operation the target has an error
     rate for, readout included. `None` when the target reports none."""
@@ -96,11 +104,12 @@ def _estimated_success_probability(circuit, backend) -> float | None:
         return None
     probability = 1.0
     found = False
+    physical = physical_indices(circuit)
     for instruction in circuit.data:
         name = instruction.operation.name
         if name in ("barrier", "delay"):
             continue
-        qargs = tuple(circuit.find_bit(q).index for q in instruction.qubits)
+        qargs = tuple(physical[q] for q in instruction.qubits)
         try:
             properties = target[name][qargs]
         except KeyError:
@@ -175,8 +184,10 @@ def transpiled_resources(
     physical_qubits = None
     if layout is not None:
         try:
-            physical_qubits = list(layout.initial_index_layout(filter_ancillas=True))
-        except (AttributeError, TypeError):
+            # Unfiltered: filter_ancillas=True raises IndexError when an ancilla
+            # comes before an input qubit in the layout.
+            physical_qubits = list(layout.initial_index_layout()[: logical.num_qubits])
+        except (AttributeError, IndexError, KeyError, TypeError):
             physical_qubits = None
 
     return {

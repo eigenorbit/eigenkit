@@ -130,6 +130,8 @@ from ._kernel_support import (
 )
 from .qiskit_backend import (
     _apply_gate_symbolic,
+    _n_clbits,
+    _records_from_memory,
     _require_qiskit,
 )
 from .qiskit_backend import (
@@ -143,7 +145,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 Primitive = Literal["estimator", "sampler"]
 
-_SUBMIT_METHODS: frozenset[str] = frozenset({"run", "sample", "probabilities"})
+_SUBMIT_METHODS: frozenset[str] = frozenset({"run", "sample", "probabilities", "records"})
 
 # IBM job-tag limits: at most 8 tags per job, each at most 86 characters
 # (Qiskit Runtime REST API, "Jobs" tags).
@@ -153,6 +155,42 @@ _MAX_JOB_TAG_LENGTH = 86
 # IBM job ids are short alphanumeric strings; local testing mode uses UUIDs.
 # Checked before any service call, so a malformed id never reaches the API.
 _JOB_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _layout_for(layout, n_qubits: int):
+    """The first `n_qubits` of `layout`, or `None` without one."""
+    if layout is None:
+        return None
+    if len(layout) < n_qubits:
+        raise ValueError(
+            f"initial_layout has {len(layout)} qubits, fewer than the {n_qubits} of "
+            "the circuit"
+        )
+    return list(layout[:n_qubits])
+
+
+def _without_idle_delays(circuit):
+    """`circuit` without the delays on the qubits it does not otherwise use.
+
+    A schedule pads every qubit of the device with delays. On the qubits the circuit
+    does not use they do nothing on a device, and a simulator of a fake device
+    applies its relaxation to them, which it refuses for a qubit whose T2 exceeds
+    2 T1.
+    """
+    used = {
+        circuit.find_bit(q).index
+        for instruction in circuit.data
+        if instruction.operation.name not in ("delay", "barrier")
+        for q in instruction.qubits
+    }
+    out = circuit.copy_empty_like()
+    for instruction in circuit.data:
+        if instruction.operation.name == "delay" and not any(
+            circuit.find_bit(q).index in used for q in instruction.qubits
+        ):
+            continue
+        out.append(instruction)
+    return out
 
 
 def _check_submit_method(method: str) -> None:
@@ -273,6 +311,12 @@ class QiskitRuntimeConfig(SecretFieldsMixin):
             such as `region`, `url` or `proxies`.
         poll_timeout_seconds: How long `result()` waits before it gives up, in
             seconds. Default: `3600`.
+        initial_layout: The physical qubit of each qubit of the circuit, passed to
+            `qiskit.transpile`. A circuit with fewer qubits takes the first ones; a
+            circuit with more raises `ValueError`. Default: `None`, the
+            transpiler's choice.
+        scheduling_method: `"alap"` or `"asap"`, passed to `qiskit.transpile`,
+            which makes the idle periods explicit as delays. Default: `None`.
         enable_gradients: Whether to allow parameter-shift gradients on the
             device: PyTorch `.backward()`, `jacobian()` and gradient-based
             optimisers. It is off by default, because one backward pass costs
@@ -284,11 +328,12 @@ class QiskitRuntimeConfig(SecretFieldsMixin):
             for example
             `{"dynamical_decoupling": {"enable": True, "sequence_type": "XpXm"}}`
             or `{"twirling": {"enable_gates": True}}`. Nested dictionaries merge
-            into the primitive's defaults. Qiskit Runtime validates the names and
-            values when the primitive is built, before anything is submitted, so
-            an option that the primitive in use does not know raises there:
-            `sample()` and `probabilities()` always use `SamplerV2`, which has no
-            `resilience_level`. `shots` and the job tags are set after these
+            into the primitive's defaults. The configuration checks the names and
+            values against the options of `primitive` when it is built, and
+            Qiskit Runtime checks them again when each primitive is built, before
+            anything is submitted, so an option that the primitive in use does not
+            know raises there: `sample()` and `probabilities()` always use
+            `SamplerV2`, which has no `resilience_level`. `shots` and the job tags are set after these
             options, so they cannot be changed here. With twirling, Qiskit Runtime
             runs `num_randomizations * shots_per_randomization` shots, rounding
             up when one of them is `"auto"`, which can be more than `shots`. The
@@ -310,10 +355,13 @@ class QiskitRuntimeConfig(SecretFieldsMixin):
     poll_timeout_seconds: int = 3600
     enable_gradients: bool = False
     primitive_options: dict = field(default_factory=dict)
+    initial_layout: tuple[int, ...] | None = None
+    scheduling_method: str | None = None
 
     def __post_init__(self) -> None:
-        """Reject an unknown primitive or non-mapping primitive options when the
-        configuration is built.
+        """Reject an unknown primitive, primitive options that are not a mapping or
+        that the primitive refuses, an unknown scheduling method, or an invalid
+        layout when the configuration is built.
 
         If the check waited for the first submission, the error would come as a
         confusing failure on a paid backend, after the transpilation and the cost
@@ -328,6 +376,41 @@ class QiskitRuntimeConfig(SecretFieldsMixin):
                 "primitive_options must be a mapping of Qiskit Runtime options, "
                 f"got {type(self.primitive_options).__name__}"
             )
+        if self.scheduling_method not in (None, "alap", "asap"):
+            raise ValueError(
+                "scheduling_method must be None, 'alap' or 'asap', got "
+                f"{self.scheduling_method!r}"
+            )
+        if self.initial_layout is not None:
+            given = tuple(self.initial_layout)
+            # Integers of any kind (NumPy's too), but not booleans.
+            layout = tuple(
+                int(q)
+                for q in given
+                if isinstance(q, (int, np.integer)) and not isinstance(q, bool)
+            )
+            if (
+                len(layout) != len(given)
+                or len(set(layout)) != len(layout)
+                or min(layout, default=0) < 0
+            ):
+                raise ValueError(
+                    f"initial_layout must be distinct non-negative qubits, got {given!r}"
+                )
+            object.__setattr__(self, "initial_layout", layout)
+        if self.primitive_options:
+            try:
+                from qiskit_ibm_runtime.options import EstimatorOptions, SamplerOptions
+            except ImportError:  # checked when the backend is built
+                return
+            options = SamplerOptions if self.primitive == "sampler" else EstimatorOptions
+            try:
+                options().update(**self.primitive_options)
+            except (AttributeError, TypeError, ValueError) as exc:
+                raise ValueError(
+                    f"primitive_options {self.primitive_options!r} are not valid "
+                    f"options of the {self.primitive} primitive: {exc}"
+                ) from exc
 
     def make_backend(self) -> "QiskitRuntimeBackend":
         """Build the backend that this configuration describes.
@@ -541,7 +624,7 @@ class QiskitRuntimeJobHandle:
             histogram = self._counts(primitive_result)[0]
         except (AttributeError, IndexError, KeyError, RuntimeError) as exc:
             raise self._mismatch(f"cannot be decoded as sampler counts ({exc})") from exc
-        if self._method == "sample":
+        if self._method in ("sample", "records"):
             return histogram
         return _sampling.probabilities_from_counts(histogram, self._n_qubits)
 
@@ -648,7 +731,8 @@ class QiskitRuntimeCompiled(CompiledCircuit):
             QiskitParameter(f"w{i}") for i in range(circuit.n_weights)
         ]
         self._input_symbols = [QiskitParameter(f"x{i}") for i in range(circuit.n_inputs)]
-        qc = QuantumCircuit(circuit.n_qubits)
+        self._n_clbits = _n_clbits(circuit)
+        qc = QuantumCircuit(circuit.n_qubits, self._n_clbits)
         for gate in circuit.gates:
             _apply_gate_symbolic(qc, gate, self._weight_symbols, self._input_symbols)
 
@@ -703,7 +787,11 @@ class QiskitRuntimeCompiled(CompiledCircuit):
             backend=self._backend,
             optimization_level=config.optimization_level,
             seed_transpiler=self._seed,
+            initial_layout=_layout_for(config.initial_layout, qc.num_qubits),
+            scheduling_method=config.scheduling_method,
         )
+        if config.scheduling_method is not None:
+            self._transpiled_circuit = _without_idle_delays(self._transpiled_circuit)
 
         # Operators are in the logical layout; relayout them to match
         # the transpiled circuit, since transpile may permute qubits.
@@ -870,12 +958,18 @@ class QiskitRuntimeCompiled(CompiledCircuit):
 
         from qiskit import transpile
 
+        logical = self._logical_measured(basis)
+        layout = _layout_for(self._config.initial_layout, logical.num_qubits)
         transpiled = transpile(
-            self._logical_measured(basis),
+            logical,
             backend=self._backend,
             optimization_level=self._config.optimization_level,
             seed_transpiler=self._seed,
+            initial_layout=layout,
+            scheduling_method=self._config.scheduling_method,
         )
+        if self._config.scheduling_method is not None:
+            transpiled = _without_idle_delays(transpiled)
         entry = (transpiled, list(transpiled.parameters))
         self._measured[basis] = entry
         return entry
@@ -969,8 +1063,13 @@ class QiskitRuntimeCompiled(CompiledCircuit):
             )
         return output
 
-    def counts(self, weights: np.ndarray, inputs: np.ndarray) -> dict[str, int]:
-        """Return the histogram in the computational basis for one sample.
+    def counts(
+        self,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ) -> dict[str, int]:
+        """Return the histogram for one sample, in the `Z` basis unless `basis` is set.
 
         It is always a `SamplerV2` job, whatever `primitive` the configuration
         names, because `EstimatorV2` has no bitstrings to return. It is one job of
@@ -979,16 +1078,41 @@ class QiskitRuntimeCompiled(CompiledCircuit):
         Args:
             weights (np.ndarray): The parameter vector, which must be 1-D.
             inputs (np.ndarray): The input features, which must be 1-D.
+            basis (tuple[str, ...] | None): One letter of `X`, `Y`, `Z` or `I` for
+                each qubit. `None` measures every qubit in `Z`. Default: `None`.
 
         Returns:
             counts (dict[str, int]): The number of shots for each measured
                 bitstring. The first character of each key is qubit 0, which is
                 the most significant bit.
+
+        Raises:
+            ValueError: If the circuit has `Measure` gates, whose bits `records()`
+                returns, or `basis` does not have one of `X`, `Y`, `Z` and `I` for
+                each qubit; nothing is submitted.
         """
-        job = self._sampler().run(self._z_basis_pubs(weights, inputs))
+        self._refuse_measured("counts")
+        if basis is not None:
+            basis = tuple(basis)
+            if len(basis) != self._n_qubits_logical or set(basis) - set("XYZI"):
+                raise ValueError(
+                    f"basis needs one of X, Y, Z and I for each of the "
+                    f"{self._n_qubits_logical} qubits; got {basis!r}"
+                )
+        pubs = (
+            self._sampler_pubs([basis], weights, inputs)
+            if basis
+            else self._z_basis_pubs(weights, inputs)
+        )
+        job = self._sampler().run(pubs)
         return self._z_counts(job_result(job, self._config.poll_timeout_seconds))[0]
 
-    def sample(self, weights: np.ndarray, inputs: np.ndarray) -> dict[str, int]:
+    def sample(
+        self,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ) -> dict[str, int]:
         """Return the same histogram as `counts()`.
 
         This is an alias of
@@ -998,12 +1122,17 @@ class QiskitRuntimeCompiled(CompiledCircuit):
         Args:
             weights (np.ndarray): The parameter vector, which must be 1-D.
             inputs (np.ndarray): The input features, which must be 1-D.
+            basis (tuple[str, ...] | None): The measurement basis, as in `counts()`.
+                Default: `None`.
 
         Returns:
             counts (dict[str, int]): The number of shots for each measured
                 bitstring.
+
+        Raises:
+            ValueError: As `counts()` does, before anything is submitted.
         """
-        return self.counts(weights, inputs)
+        return self.counts(weights, inputs, basis)
 
     def probabilities(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
         """Return the measurement distribution over all `2**n_qubits` basis states.
@@ -1027,7 +1156,17 @@ class QiskitRuntimeCompiled(CompiledCircuit):
 
     # ---- all-zeros probabilities (quantum kernels) ----
 
+    def _refuse_measured(self, what: str) -> None:
+        """Raise before any job if the circuit has `Measure` gates: its classical
+        bits make the other results unreadable, after the device time is spent."""
+        if self._n_clbits:
+            raise ValueError(
+                f"a circuit with Measure gates returns the bits of each shot with "
+                f"records(), not {what}; nothing was submitted"
+            )
+
     def _zero_state_pub(self, weights: np.ndarray, inputs: np.ndarray):
+        self._refuse_measured("probabilities")
         z_basis = ("Z",) * self._n_qubits_logical
         circuit, param_order = self._measured_circuit(z_basis)
         return (circuit, self._param_values_batched(weights, inputs, param_order))
@@ -1066,7 +1205,8 @@ class QiskitRuntimeCompiled(CompiledCircuit):
         """
         weights = np.asarray(weights, dtype=np.float64)
         inputs = np.atleast_2d(np.asarray(inputs, dtype=np.float64))
-        job = self._sampler().run([self._zero_state_pub(weights, inputs)])
+        pub = self._zero_state_pub(weights, inputs)  # refuses Measure before any job
+        job = self._sampler().run([pub])
         return ProbabilityJobHandle(
             job, self._zero_fractions, self._config.poll_timeout_seconds
         )
@@ -1186,6 +1326,54 @@ class QiskitRuntimeCompiled(CompiledCircuit):
             **report,
         }
 
+    def records(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
+        """Run the circuit in one `SamplerV2` job of `shots` shots and return the
+        classical bits that its `Measure` gates wrote in each shot.
+
+        Args:
+            weights (np.ndarray): A 1-D parameter vector.
+            inputs (np.ndarray): A 1-D vector of input features.
+
+        Returns:
+            The bits, of shape `(shots, n_bits)`: column `k` is classical bit `k`.
+
+        Raises:
+            ValueError: If the circuit has no `Measure`.
+        """
+        if not self._n_clbits:
+            raise ValueError("records() needs a circuit with Measure gates")
+        values = self._param_values(np.asarray(weights), np.asarray(inputs))
+        job = self._sampler().run([(self._transpiled_circuit, values)])
+        result = job_result(job, self._config.poll_timeout_seconds)
+        return self._decode_records(result)[0]
+
+    def _decode_records(self, result) -> list[np.ndarray]:
+        """The bits of each shot, `(shots, n_bits)`, from a sampler result of one PUB."""
+        return _decode_records(result, self._n_clbits)
+
+    def bound_circuit(self, weights: np.ndarray, inputs: np.ndarray) -> "QuantumCircuit":
+        """Return the compiled circuit with the parameter values of
+        `submit(weights, inputs)`.
+
+        It is the circuit sent to the device, before the service applies any
+        dynamical decoupling or twirling that `primitive_options` turns on.
+
+        Args:
+            weights (np.ndarray): The parameter vector for one sample (1-D).
+            inputs (np.ndarray): The input features for one sample (1-D).
+
+        Returns:
+            The compiled `qiskit.QuantumCircuit`, without free parameters.
+
+        Raises:
+            ValueError: If `weights` or `inputs` is not 1-D.
+        """
+        _check_one_sample("bound_circuit", weights, inputs)
+        values = self._param_values(
+            np.asarray(weights, dtype=np.float64), np.asarray(inputs, dtype=np.float64)
+        )
+        return self._transpiled_circuit.assign_parameters(values)
+
     def run(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
         """Evaluate the circuit and return one expectation value per observable.
 
@@ -1201,6 +1389,7 @@ class QiskitRuntimeCompiled(CompiledCircuit):
         Returns:
             One expectation value per observable.
         """
+        self._refuse_measured("expectations")
         weights = np.asarray(weights, dtype=np.float64)
         inputs = np.asarray(inputs, dtype=np.float64)
         sampling = self._config.primitive == "sampler"
@@ -1288,7 +1477,8 @@ class QiskitRuntimeCompiled(CompiledCircuit):
                 `"run"`, the default, measures the observables, like `run()`.
                 `"sample"` returns the measurement histogram, like `sample()`.
                 `"probabilities"` returns the distribution over every basis state,
-                like `probabilities()`.
+                like `probabilities()`. `"records"` returns the bits of every shot
+                of a circuit with `Measure` gates, like `records()`.
             tags (Mapping[str, str] | None): Tags to put on the IBM job, so that
                 you can find it again later with
                 `QiskitRuntimeService.jobs(job_tags=[...])`. Each one becomes the
@@ -1300,17 +1490,27 @@ class QiskitRuntimeCompiled(CompiledCircuit):
             handle (JobHandle): A handle for the submitted job.
 
         Raises:
-            ValueError: If `method` is not in `submit_methods`, if `weights` or
+            ValueError: If `method` is not in `submit_methods`, if `method` is
+                `"records"` for a circuit without `Measure` (or another method for
+                one with it), if `weights` or
                 `inputs` is not 1-D, or if `tags` breaks the IBM job tag limits.
                 In all these cases, no primitive is built and nothing is
                 submitted.
         """
         _check_submit_method(method)
+        if method == "records":
+            if not self._n_clbits:
+                raise ValueError("a 'records' job needs a circuit with Measure gates")
+        else:
+            self._refuse_measured(f"a {method!r} job")
         _check_one_sample("submit", weights, inputs)
         job_tags = _validate_job_tags(tags)
         weights = np.asarray(weights, dtype=np.float64)
         inputs = np.asarray(inputs, dtype=np.float64)
-        if method != "run":
+        if method == "records":
+            pubs = [(self._transpiled_circuit, self._param_values(weights, inputs))]
+            primitive = self._sampler()
+        elif method != "run":
             pubs = self._z_basis_pubs(weights, inputs)
             primitive = self._sampler()
         elif self._config.primitive == "sampler":
@@ -1327,7 +1527,9 @@ class QiskitRuntimeCompiled(CompiledCircuit):
     def _handle(self, job, method: str) -> QiskitRuntimeJobHandle:
         """Wrap `job` with the decoders `method` and the primitive need."""
         reduce = counts = None
-        if method != "run":
+        if method == "records":
+            counts = self._decode_records
+        elif method != "run":
             counts = self._z_counts
         elif self._config.primitive == "sampler":
             reduce, counts = self._reduce_sampler_result, self._counts_per_group
@@ -1381,6 +1583,24 @@ class QiskitRuntimeCompiled(CompiledCircuit):
         return self._handle(service.job(job_id), method)
 
 
+def _decode_records(result, n_bits: int) -> list[np.ndarray]:
+    """The bits of each shot, `(shots, n_bits)`, from a sampler result of one PUB."""
+    _check_pub_count(result, 1)
+    data = result[0].data
+    fields = list(data.keys())
+    if len(fields) != 1:
+        raise RuntimeError(
+            f"expected one classical register in the sampler result, got {fields}"
+        )
+    register = data[fields[0]]
+    width = getattr(register, "num_bits", n_bits)
+    if width != n_bits:
+        raise RuntimeError(
+            f"the job's results have {width} classical bits, and its circuit {n_bits}"
+        )
+    return [_records_from_memory(register.get_bitstrings(), n_bits)]
+
+
 class QiskitRuntimeBackend:
     """The provider for IBM Quantum hardware through Qiskit Runtime.
 
@@ -1412,6 +1632,7 @@ class QiskitRuntimeBackend:
         """
         self.name = name
         self.config = config or QiskitRuntimeConfig()
+        self._attach_backend = None
 
     @property
     def gradient_method(self) -> str:
@@ -1428,22 +1649,76 @@ class QiskitRuntimeBackend:
     def capabilities(self) -> Capabilities:
         """Return what this backend supports.
 
-        It supports every gate except `AmplitudeEncoding` (state preparation),
-        `QubitUnitary` and `ControlledQubitUnitary` (arbitrary unitaries) and
-        `CPHASE`. It supports finite-shot sampling, which a quantum processing unit
-        (QPU) always uses. It supports batching, because the primitives evaluate a
-        batch of parameter values in one job when `weights` is 1-D and `inputs`
-        is 2-D. It has no limit of its own on the number of qubits: the limit of
-        the device applies. See
+        It supports `Reset`, `Measure` (whose bits `records()` returns), `Barrier`
+        and every gate except `AmplitudeEncoding` (state
+        preparation), `QubitUnitary` and `ControlledQubitUnitary` (arbitrary
+        unitaries) and `CPHASE`. It supports finite-shot sampling, which a quantum
+        processing unit (QPU) always uses. It supports batching, because the
+        primitives evaluate a batch of parameter values in one job when `weights` is
+        1-D and `inputs` is 2-D. It has no limit of its own on the number of qubits:
+        the limit of the device applies. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         return Capabilities(
-            supported_gates=ALL_GATES - DATA_GATES - frozenset({"CPHASE"}),
+            supported_gates=(ALL_GATES - DATA_GATES - frozenset({"CPHASE"}))
+            | {"Reset", "Measure", "Barrier"},
             # EstimatorV2 broadcasts parameters across PUBs when weights
             # are 1-D and inputs are 2-D; other shapes still loop.
             supports_batching=True,
             supports_shots=True,
             max_qubits=None,
+        )
+
+    def attach_records(self, job_id: str, n_bits: int) -> QiskitRuntimeJobHandle:
+        """Rebuild the handle of a `"records"` job without compiling its circuit.
+
+        `compile(...).attach(job_id, method="records")` compiles the circuit
+        again; a saved run that kept its compiled circuits (for example
+        [`DeviceRun`][eigenkit.reservoir.DeviceRun]) needs only the number of bits
+        to decode the job.
+
+        Args:
+            job_id (str): The IBM job id.
+            n_bits (int): The number of classical bits of the circuit, at least 1.
+                `result()` checks it against the width of the job's results.
+
+        Returns:
+            handle (JobHandle): A handle whose `result()` gives the bits of every
+                shot, `(shots, n_bits)`.
+
+        Raises:
+            ValueError: If `job_id` is not made of 1 to 64 letters, digits, `_` or
+                `-`, `n_bits` is below 1, or the backend has no `service` to look
+                the job up in (a fake backend has none).
+        """
+        if not (isinstance(job_id, str) and _JOB_ID_PATTERN.fullmatch(job_id)):
+            raise ValueError(
+                f"job_id must be an IBM job id of 1-64 letters, digits, _ or -, "
+                f"got {job_id!r}."
+            )
+        if (
+            isinstance(n_bits, bool)
+            or not isinstance(n_bits, (int, np.integer))
+            or n_bits < 1
+        ):
+            raise ValueError(f"n_bits must be at least 1, got {n_bits!r}")
+        if self._attach_backend is None:
+            # A service lookup costs several round trips: once per provider.
+            self._attach_backend = _resolve_backend(self.config)
+        backend = self._attach_backend
+        service = getattr(backend, "service", None)
+        if service is None:
+            raise ValueError(
+                "attach_records() needs an IBM Runtime backend, which carries the "
+                "QiskitRuntimeService to look the job up in; "
+                f"{type(backend).__name__} has none."
+            )
+        return QiskitRuntimeJobHandle(
+            job=service.job(job_id),
+            n_observables=0,
+            poll_timeout_seconds=self.config.poll_timeout_seconds,
+            counts=lambda result: _decode_records(result, int(n_bits)),
+            method="records",
         )
 
     def compile(

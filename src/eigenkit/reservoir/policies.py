@@ -1,18 +1,18 @@
-r"""Reservoir policies — how each timestep maps the carried state and the
-current input to the circuit's ``(initial_state, gate_inputs)``.
+r"""Reservoir policies: how each timestep maps the input sequence and the state
+before it to the circuit's ``(initial_state, gate_inputs)``.
 
-Two execution shapes, because they are genuinely different computations:
-
-- **Sequential (a fold over time).** The quantum state *is* the memory: \(\psi_t\)
-  depends on \(\psi_{t-1}\), so timesteps must run in order. These policies implement
-  ``initial`` / ``inject`` / ``advance``
-  ([`Carry`][eigenkit.reservoir.policies.Carry],
-  [`LeakyCarry`][eigenkit.reservoir.policies.LeakyCarry]).
-- **Parallel (a map over time).** The quantum state carries nothing between steps — each
-  step's input is a pure function of the raw input sequence (e.g. a sliding window).
-  These policies expose ``expand_inputs(sequences)`` and the driver runs all
-  \(B \cdot T\) evaluations in **one batched sweep** instead of a Python timestep
-  loop ([`Stateless`][eigenkit.reservoir.policies.Stateless]).
+- [`Rolling`][eigenkit.reservoir.policies.Rolling] runs the step circuit over the
+  last `window` inputs at every step, or over every past input. The driver picks
+  how, in [`measure_reservoir()`][eigenkit.reservoir.measure_reservoir]: one pass
+  that carries the state from step to step where it can, and one circuit per step
+  otherwise.
+- [`Stateless`][eigenkit.reservoir.policies.Stateless] carries nothing between
+  steps: each step's input is a pure function of the raw input sequence (a sliding
+  window), exposed as ``expand_inputs(sequences)``, and the driver runs all
+  \(B \cdot T\) evaluations in **one batched sweep**.
+- [`Carry`][eigenkit.reservoir.policies.Carry] and
+  [`LeakyCarry`][eigenkit.reservoir.policies.LeakyCarry], which are deprecated,
+  implement ``initial`` / ``inject`` / ``advance`` on a statevector.
 
 The driver prefers ``expand_inputs`` when a policy has it (idiomatic optional
 method, like the backends' ``statevector`` / ``probabilities``).
@@ -25,21 +25,21 @@ from typing import Protocol, runtime_checkable
 
 import numpy as np
 
+from .._deprecation import deprecated
+
 
 @dataclass
 class ReservoirState:
-    r"""The state that sequential policies carry from one timestep to the next.
-
-    `vector` is the `(B, 2**n)` statevector to inject at the next step, and `None`
-    means that the step starts from \(|0 \cdots 0\rangle\). `history` holds the recent
-    raw inputs, of shape `(B, k, F)`, for a sequential policy that encodes a window of
-    inputs.
+    r"""The state that a series continues from: a carried state or the earlier inputs.
 
     Attributes:
-        vector: The statevector to inject at the next step, of shape `(B, 2**n)`.
-            `None` means that the step starts from \(|0 \cdots 0\rangle\).
-        history: The last `k` raw inputs, of shape `(B, k, F)`, for a policy that
-            encodes a window of them. It is `None` when the policy keeps no history.
+        vector: The state to carry into the next step: a statevector of shape
+            `(B, 2**n)`, or the density matrices of shape `(B, 2**n, 2**n)` that
+            `Rolling(window=None)` carries with an input reset or noise. `None`
+            means that the step starts from the start state, \(|0 \cdots 0\rangle\) by
+            default.
+        history: The inputs before the series, of shape `(B, c, F)`, which
+            `Stateless` and `Rolling` run over again. `None` starts a new series.
     """
 
     vector: np.ndarray | None = None
@@ -78,7 +78,7 @@ class ReservoirPolicy(Protocol):
 
         Returns:
             initial_state: The state to evaluate the circuit from, or `None` to start
-                from \(|0 \cdots 0\rangle\).
+                from the start state.
             gate_inputs: The values to pass to the gates of the circuit.
         """
         ...
@@ -103,9 +103,9 @@ class ReservoirPolicy(Protocol):
 class Stateless:
     r"""Parallel policy that carries no state.
 
-    Every step starts from \(|0 \cdots 0\rangle\), and the last `window` inputs are
-    encoded as rotation angles of the circuit's gates. The memory is purely classical
-    (the window), and the quantum state carries nothing from one step to the next.
+    Every step starts from the start state, and the last `window` inputs are encoded as
+    rotation angles of the circuit's gates. The memory is purely classical (the
+    window), and the quantum state carries nothing from one step to the next.
     Every timestep is therefore independent, and the driver evaluates all of them
     in one batched run. With `window=1`, the policy has no memory: it encodes only
     the current input.
@@ -150,13 +150,91 @@ class Stateless:
 
 
 @dataclass
+class Rolling:
+    r"""Policy that runs the step circuit over the last `window` inputs at every step.
+
+    Step `t` applies the step circuit (the encoding and reservoir blocks) once for
+    each of the last `window` inputs, oldest first, from the start state, and reads
+    the features after the newest. All the copies share the weights of the step
+    circuit. At the start of a series a step has fewer inputs behind it, and runs
+    over those it has. `window=None`, the default, takes every past input, so the
+    state carries the whole history, as in Fujii and Nakajima (arXiv:1602.08159).
+
+    With `input_reset=True`, the default, every qubit that a gate reading an input
+    acts on is reset before each new input (for a two-qubit input gate such as CRY,
+    both qubits). Each input then applies
+
+    \[
+    \rho \to U \bigl(|e(x)\rangle\langle e(x)| \otimes \mathrm{Tr}_\mathrm{in}\,
+    \rho\bigr)\, U^\dagger,
+    \]
+
+    the input injection of Fujii and Nakajima (Eq. 7) followed by the step unitary \(U\).
+    At least one qubit must read no input, because the memory is kept in those hidden
+    qubits. With `input_reset=False` each input is rotated onto the qubits that hold the
+    earlier ones: \(\psi_t = U(x_t)\, \psi_{t-1}\).
+
+    [`measure_reservoir()`][eigenkit.reservoir.measure_reservoir] picks how to run
+    it. With `window=None`, on a simulator without shots that gives the state the
+    run needs, one pass carries the state from step to step: a statevector, or a
+    density matrix with `input_reset=True` or noise, which costs memory and time of
+    order \(4^n\) for \(n\) qubits (a statevector costs \(2^n\)), up to 12 qubits.
+    Elsewhere (shots, devices, a simulator without that state) each step runs one circuit
+    over every input so far, with a warning. A finite `window` always runs one
+    circuit per step. In these circuits the input reset is a `Reset` where the
+    provider runs one (on NumPy, on the density matrix, at the same \(4^n\) cost),
+    and elsewhere each older input is written on fresh qubits, numbered after the
+    logical ones (a discarded fresh qubit has the effect of a reset):
+    \(n + (k - 1) m\) qubits for \(k\) inputs and \(m\) reset qubits (17 for 6 qubits,
+    one input qubit and `window=12`).
+
+    With `virtual_nodes=N` above `1`, the part of the step circuit after its last
+    gate that reads an input is applied \(N\) times between two inputs. The features
+    are read after each application, which gives \(N\) sets of features per step.
+
+    Attributes:
+        window: The number of inputs that each step runs over, at least `1`, or
+            `None` for every past input. The default is `None`.
+        input_reset: Whether each input is written on reset qubits instead of
+            being rotated onto the qubits that hold the earlier ones. The default
+            is `True`.
+        virtual_nodes: The number of times that the part of the circuit after its last
+            input-reading gate is applied between two inputs. It must be at least `1`,
+            and above `1` a gate must follow that gate. The default is `1`.
+    """
+
+    window: int | None = None
+    input_reset: bool = True
+    virtual_nodes: int = 1
+
+    def __post_init__(self) -> None:
+        if self.window is not None and self.window < 1:
+            raise ValueError("window must be >= 1, or None for every past input")
+        if self.virtual_nodes < 1:
+            raise ValueError("virtual_nodes must be >= 1")
+
+
+@dataclass
 class Carry:
     r"""Policy that applies the circuit to the carried state:
     \(\psi_t = U(x_t)\, \psi_{t-1}\).
 
+    It is deprecated and will be removed in the next major release; building one
+    warns. `Rolling(window=None, input_reset=False)` gives the same features in
+    [`measure_reservoir()`][eigenkit.reservoir.measure_reservoir], which runs `Carry`
+    that way, and the same statevectors in
+    [`run_reservoir()`][eigenkit.reservoir.run_reservoir].
+
     The quantum state is the memory of the reservoir, and the first step starts
-    from \(|0 \cdots 0\rangle\). This policy is equivalent to `LeakyCarry(alpha=1.0)`.
+    from the start state. This policy is equivalent to `LeakyCarry(alpha=1.0)`.
     """
+
+    def __post_init__(self) -> None:
+        deprecated(
+            "Carry",
+            "Use Rolling(window=None, input_reset=False): measure_reservoir gives it "
+            "the same features, and run_reservoir the same statevectors.",
+        )
 
     def initial(self, batch: int) -> ReservoirState:
         """Return the state carried into the first timestep.
@@ -180,7 +258,7 @@ class Carry:
 
         Returns:
             initial_state: The state to evaluate the circuit from, or `None` to start
-                from \(|0 \cdots 0\rangle\).
+                from the start state.
             gate_inputs: The values to pass to the gates of the circuit.
         """
         return state.vector, x_t
@@ -201,9 +279,23 @@ class Carry:
         return ReservoirState(vector=evolved)
 
 
+_NOT_PHYSICAL = (
+    "It is not a physical operation: it renormalises a mix of statevectors, which "
+    "depends on their global phase, so no device can run it. Use Rolling with "
+    "input_reset=True (state_policy='rolling', input_reset=True), or "
+    "Noise(amplitude_damping=...)."
+)
+
+
 @dataclass
 class LeakyCarry:
     r"""Policy that mixes the carried state with a reset state and renormalises it.
+
+    It is deprecated and will be removed in the next major release; building one
+    warns. The renormalised mix of statevectors is not a physical operation: it
+    depends on the global phase of the states, so no device can run it.
+    [`Rolling`][eigenkit.reservoir.Rolling] with `input_reset=True`, or a provider
+    with `Noise(amplitude_damping=...)`, makes a reservoir forget physically.
 
     It approximates a leaky, dissipative reservoir with pure states:
 
@@ -229,6 +321,10 @@ class LeakyCarry:
     reset: np.ndarray | None = None
 
     def __post_init__(self) -> None:
+        deprecated(
+            "LeakyCarry (state_policy='leaky' and leak in the estimators)",
+            _NOT_PHYSICAL,
+        )
         if not 0.0 <= self.alpha <= 1.0:
             raise ValueError("alpha must be in [0, 1]")
 
@@ -254,7 +350,7 @@ class LeakyCarry:
 
         Returns:
             initial_state: The state to evaluate the circuit from, or `None` to start
-                from \(|0 \cdots 0\rangle\).
+                from the start state.
             gate_inputs: The values to pass to the gates of the circuit.
         """
         return state.vector, x_t

@@ -271,10 +271,12 @@ class TestCapabilities:
         assert QsimBackend().gradient_method == "parameter_shift"
 
     def test_supported_gates_are_all_but_data_gates(self):
-        """qsim lowers the full circuit-algebra gate set; only the data-carrying primitives
-        (AmplitudeEncoding / QubitUnitary / ControlledQubitUnitary) are out of scope."""
+        """qsim lowers the full circuit-algebra gate set and QubitUnitary on up to 6 qubits;
+        the other data-carrying primitives (AmplitudeEncoding, ControlledQubitUnitary) are out
+        of scope."""
         caps = QsimBackend().capabilities
-        assert caps.supported_gates.isdisjoint(DATA_GATES)
+        assert caps.supported_gates & DATA_GATES == {"QubitUnitary"}
+        assert caps.max_matrix_qubits == 6
         for name in ("RX", "RY", "RZ", "H", "X", "Z", "S", "Sdg", "CNOT", "SWAP"):
             assert name in caps.supported_gates
         for name in ("PhaseShift", "CRY", "CPHASE", "MCZ", "MCX"):
@@ -293,17 +295,30 @@ class TestCapabilities:
         assert caps.supports_shots is False
         assert caps.max_qubits is None
 
-    def test_data_gate_rejected_with_clear_error(self):
-        """Data gates are out of scope for this adapter; ``validate_circuit`` must reject them up
-        front rather than letting the lowering raise a bare NotImplementedError mid-compile."""
+    def test_qubit_unitary_matches_numpy(self):
+        # A dense matrix on the wires (2, 0, 1): a wrong bit order changes the values.
+        from scipy.stats import unitary_group
+
+        from eigenkit.core.blocks import QubitUnitary
+
+        U = unitary_group.rvs(8, random_state=4)
+        spec = assemble([AngleEncoding(in_features=3), QubitUnitary(U, wires=(2, 0, 1))])
+        obs = [from_string(s) for s in ("Z0", "Z1", "Z2", "X0 Y2", "Z1 X2")]
+        x = np.array([0.3, -0.5, 1.1])
+        ref = Circuit(spec, obs, "numpy", "numpy")(np.empty(0), x)
+        got = Circuit(spec, obs, "qsim", "numpy")(np.empty(0), x)
+        assert np.allclose(ref, got, atol=1e-5)  # qsim is single precision
+
+    def test_wide_qubit_unitary_rejected_with_the_way_out(self):
+        """qsim runs matrices on at most 6 qubits; a wider one fails before compiling."""
         spec = CircuitSpec(
-            n_qubits=2,
+            n_qubits=7,
             n_weights=0,
             n_inputs=0,
-            gates=(Gate("QubitUnitary", (0,), (), data=np.eye(2, dtype=np.complex128)),),
+            gates=(Gate("QubitUnitary", tuple(range(7)), (), data=np.eye(128)),),
         )
-        with pytest.raises(ValueError, match="not supported by provider"):
-            Circuit(spec, all_z(2), "qsim", "numpy")
+        with pytest.raises(ValueError, match="at most 6 qubits.*steps=k"):
+            Circuit(spec, all_z(7), "qsim", "numpy")
 
     def test_no_native_torch(self, ir):
         """qsim is not a differentiable-tensor library: no `run_torch` fast path."""

@@ -18,15 +18,17 @@ each declared gate on each installed backend, so either form fails here.
 
 from __future__ import annotations
 
+from typing import get_args
+
 import numpy as np
 import pytest
 
 from eigenkit.core.circuit import Circuit
 from eigenkit.core.ir import (
-    ALL_GATES,
     CircuitSpec,
     Constant,
     Gate,
+    GateName,
     Observable,
     PauliTerm,
 )
@@ -69,12 +71,24 @@ GATE_FIXTURES: dict[str, Gate] = {
     "ControlledQubitUnitary": Gate(
         "ControlledQubitUnitary", (0, 1), data=(_UNITARY_1Q, None)
     ),
+    "Reset": Gate("Reset", (0,)),
+    # declared only by providers with shots, which none of the defaults below has;
+    # its records are tested in tests/reservoir/test_records.py
+    "Measure": Gate("Measure", (0,), data=(0,)),
+    "Barrier": Gate("Barrier", (0, 1)),
+    # amplitude damping with p = 1/2
+    "Channel": Gate(
+        "Channel",
+        (0,),
+        data=(((1.0, 0.0), (0.0, 0.5**0.5)), ((0.0, 0.5**0.5), (0.0, 0.0))),
+    ),
 }
+VOCABULARY = frozenset(get_args(GateName))
 
 
 def test_the_fixture_table_covers_the_whole_vocabulary():
     """Otherwise a new gate would be silently exempt from this file."""
-    assert set(GATE_FIXTURES) == set(ALL_GATES)
+    assert set(GATE_FIXTURES) == VOCABULARY
 
 
 def _provider(name):
@@ -89,7 +103,7 @@ def test_every_declared_gate_lowers_and_runs(backend_name):
     provider = _provider(backend_name)
     declared = get(provider).capabilities.supported_gates
 
-    unknown = sorted(set(declared) - set(ALL_GATES))
+    unknown = sorted(set(declared) - VOCABULARY)
     assert not unknown, (
         f"{backend_name} declares {unknown}, which are not IR gate names, so "
         f"they can never match a real gate"

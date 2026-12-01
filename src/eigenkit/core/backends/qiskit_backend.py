@@ -42,6 +42,7 @@ from typing import Sequence
 
 import numpy as np
 
+from ..channels import _kraus_arrays
 from ..ir import (
     ALL_GATES,
     CircuitSpec,
@@ -161,6 +162,21 @@ def _resolve_symbolic(
     raise TypeError(parameter)
 
 
+def _n_clbits(circuit: CircuitSpec) -> int:
+    """The number of classical bits that the `Measure` gates of `circuit` write."""
+    bits = [gate.data[0] for gate in circuit.gates if gate.name == "Measure"]
+    return 1 + max(bits) if bits else 0
+
+
+def _records_from_memory(memory: Sequence[str], n_clbits: int) -> np.ndarray:
+    """The classical bits of each shot, `(shots, n_clbits)` with column `k` bit `k`,
+    from Qiskit bitstrings, whose last character is bit 0."""
+    if not memory:
+        return np.zeros((0, n_clbits), dtype=np.uint8)
+    chars = np.array([list(s.replace(" ", "")) for s in memory])
+    return chars[:, ::-1].astype(np.uint8)
+
+
 def _bit_reversal_perm(n: int) -> list[int]:
     """Index permutation mapping this library's qubit-0-MSB ordering to
     Qiskit's qubit-0-LSB ordering for ``n`` qubits. Applied to data-gate
@@ -213,6 +229,25 @@ def _apply_gate_symbolic(
             qiskit_circuit.cry(values[0], gate.qubits[0], gate.qubits[1])
         case "CPHASE":
             qiskit_circuit.cp(values[0], gate.qubits[0], gate.qubits[1])
+        case "Reset":
+            qiskit_circuit.reset(gate.qubits[0])
+        case "Measure":
+            qiskit_circuit.measure(gate.qubits[0], gate.data[0])
+            if len(gate.data) > 1 and gate.data[1]:
+                qiskit_circuit.reset(gate.qubits[0])
+        case "Barrier":
+            qiskit_circuit.barrier(*gate.qubits)
+        case "Channel":
+            from qiskit.quantum_info import Kraus
+
+            kraus = _kraus_arrays(gate.data)
+            n = len(gate.qubits)
+            if n > 1:
+                # Kraus is LSB-first like unitary(); permute to this library's
+                # MSB-first indexing, as for QubitUnitary.
+                perm = _bit_reversal_perm(n)
+                kraus = [k[np.ix_(perm, perm)] for k in kraus]
+            qiskit_circuit.append(Kraus(kraus).to_instruction(), list(gate.qubits))
         case "AmplitudeEncoding":
             if gate.adjoint:
                 raise NotImplementedError(
@@ -485,14 +520,15 @@ class QiskitBackend:
     def capabilities(self) -> Capabilities:
         """Return what this backend supports.
 
-        It supports every gate, but only exact expectation values, because
+        It supports every gate and `Barrier`, but only exact expectation values,
+        because
         finite-shot sampling is not supported yet. It does not batch, and it has no
         limit on the number of qubits. The adjoint of `AmplitudeEncoding` is
         excluded, because the Qiskit gate translation does not implement it. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         return Capabilities(
-            supported_gates=ALL_GATES,
+            supported_gates=ALL_GATES | {"Barrier"},
             supports_batching=False,
             # Finite-shot sampling is not wired yet.
             supports_shots=False,

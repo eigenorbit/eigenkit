@@ -64,6 +64,28 @@ class TestScikitLearnRecognisesTheEstimators:
     def test_regressors_are_regressors(self, name):
         assert is_regressor(_instantiate(name))
 
+    def test_the_benchmark_baselines_and_reservoir_estimators_are_recognised(self):
+        from eigenkit import (
+            AngleEncoding,
+            QuantumReservoirClassifier,
+            QuantumReservoirRegressor,
+        )
+        from eigenkit.benchmark import (
+            ContainmentKernelRegressor,
+            EchoStateRegressor,
+            PersistenceRegressor,
+        )
+
+        regressors = [
+            PersistenceRegressor(),
+            EchoStateRegressor(),
+            ContainmentKernelRegressor(window=2, encoding=AngleEncoding(2, "RY")),
+            QuantumReservoirRegressor([AngleEncoding(1, "RY")]),
+        ]
+        for estimator in regressors:
+            assert is_regressor(estimator), type(estimator).__name__
+        assert is_classifier(QuantumReservoirClassifier([AngleEncoding(1, "RY")]))
+
     def test_a_classifier_works_inside_a_voting_ensemble(self):
         from sklearn.ensemble import VotingClassifier
         from sklearn.linear_model import LogisticRegression
@@ -202,6 +224,11 @@ class TestTheErrorsANewUserHits:
             text=True,
         )
         assert result.returncode == 0, result.stderr
+
+
+class TestBlockNames:
+    def test_encoding_is_the_angle_encoding(self):
+        assert ek.AngleEncoding is ek.Encoding
 
 
 class TestImportStaysCheap:

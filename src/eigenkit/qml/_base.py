@@ -192,6 +192,11 @@ class BaseQuantumEstimator(BaseEstimator, ABC):
                 from ._kernels import QuantumKernel
 
                 params[key] = QuantumKernel.from_json_dict(value, provider=provider)
+            # A weak readout (`features=WeakReadout(...)`) is stored the same way.
+            elif isinstance(value, dict) and "__weak_readout__" in value:
+                from eigenkit.reservoir.weak import WeakReadout
+
+                params[key] = WeakReadout.from_json_dict(value)
 
         if circuit_spec is not None:
             blocks, observables = deserialize_circuit_spec(circuit_spec)

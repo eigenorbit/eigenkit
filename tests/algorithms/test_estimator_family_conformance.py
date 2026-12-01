@@ -138,9 +138,13 @@ def _build_non_neural(name, cls):
     if name.startswith("QSV"):
         return cls(feature_map="Angle", reps=1)
     from eigenkit.core.blocks import AngleEncoding, BasicVariational
+    from eigenkit.reservoir import RandomGates
 
+    # A reservoir block wider than the encoding leaves the hidden qubit that the
+    # default input reset needs.
+    wide = RandomGates.preset("G3", n_qubits=3, n_gates=6).sample(random_state=0)
     return cls(
-        blocks=[AngleEncoding(in_features=2), BasicVariational(depth=1)],
+        blocks=[AngleEncoding(in_features=2), BasicVariational(depth=1), wide],
         random_state=0,
     )
 

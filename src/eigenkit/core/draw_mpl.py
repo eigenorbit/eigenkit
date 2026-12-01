@@ -62,10 +62,13 @@ _PLAIN_SINGLE_QUBIT: frozenset[str] = frozenset({"H", "X", "Z", "S", "Sdg"})
 # Everything drawn as a box sitting on one wire.
 _SINGLE_QUBIT_BOX: frozenset[str] = SINGLE_QUBIT_ROTATIONS | _PLAIN_SINGLE_QUBIT
 
-# Data-carrying gates act on all their qubits at once, so they get a box on
-# each rather than a marker on one. `ControlledQubitUnitary` is handled apart
-# because its leading qubits are controls.
-_MULTI_QUBIT_BOX: frozenset[str] = frozenset({"AmplitudeEncoding", "QubitUnitary"})
+# Data-carrying gates and channels act on all their qubits at once, so they get a
+# box on each rather than a marker on one; so do the operations that are not gates,
+# `Reset`, `Measure` and `Barrier`. `ControlledQubitUnitary` is handled apart because
+# its leading qubits are controls.
+_MULTI_QUBIT_BOX: frozenset[str] = frozenset(
+    {"AmplitudeEncoding", "QubitUnitary", "Channel", "Reset", "Measure", "Barrier"}
+)
 
 # Styles are plain dicts so new themes can be added without touching the
 # drawing code. Every drawing primitive reads its colours/weights from the

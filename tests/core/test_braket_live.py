@@ -239,7 +239,7 @@ class TestSimulatorExact:
         assert probs.shape == (2**_SIM_SPEC.n_qubits,)
         np.testing.assert_allclose(probs, expected, atol=_EXACT_ATOL, rtol=0)
         # The capability read from GetDevice picked the exact result type.
-        assert ("probabilities", result_type) in compiled._measurement_circuits
+        assert ("probabilities", result_type, None) in compiled._measurement_circuits
 
     @pytest.mark.qpu
     @_SIMULATORS
@@ -251,7 +251,11 @@ class TestSimulatorExact:
         value = compiled.zero_state_probability(_SIM_WEIGHTS, _SIM_INPUTS)
         assert type(value) is float
         assert value == pytest.approx(expected, abs=_EXACT_ATOL)
-        assert ("zero_state_probability", result_type) in compiled._measurement_circuits
+        assert (
+            "zero_state_probability",
+            result_type,
+            None,
+        ) in compiled._measurement_circuits
 
 
 class TestHardware:

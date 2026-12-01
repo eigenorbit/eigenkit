@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Iterable, Protocol, runtime_checkable
+from typing import Iterable, Protocol, Self, runtime_checkable
 
 from .builder import CircuitBuilder
 from .ir import (
@@ -58,11 +58,14 @@ class IRFragment:
         gates: The gates of the block, in the order in which they are applied.
         n_weights: The number of trainable weights that the block uses.
         n_inputs: The number of input features that the block uses.
+        input_maps: The map of each input of the block, as in `CircuitSpec`, or an
+            empty tuple when the block reads its inputs as they are.
     """
 
     gates: tuple[Gate, ...]
     n_weights: int
     n_inputs: int
+    input_maps: tuple[str | None, ...] = ()
 
 
 @runtime_checkable
@@ -157,11 +160,33 @@ class AngleEncoding:
         scale: A constant factor applied to every input angle. It is useful when
             the data is normalised to \([0, 1]\) and the circuit needs angles in
             \([0, 2\pi]\). It must be finite. Default: `1.0`.
+        angle: How an input becomes the angle of its rotation. `"linear"`: the
+            input times `scale`. `"population"`: an input \(s \in [0, 1]\) becomes
+            \(2 \arcsin \sqrt{s}\), so that `RY` prepares
+            \(\sqrt{1 - s}\,|0\rangle + \sqrt{s}\,|1\rangle\) from \(|0\rangle\) and \(s\)
+            is the population of \(|1\rangle\) (with `RX` too, up to the phase of
+            \(|1\rangle\)). It takes `"RX"` or `"RY"` and a `scale` of 1. An input
+            outside \([0, 1]\) is clipped to it with a warning, and one that is not
+            finite raises a `ValueError` when the circuit runs. Default:
+            `"linear"`.
+
+    Example:
+        ```python
+        import numpy as np
+        from eigenkit.core import assemble
+        from eigenkit.core.blocks import AngleEncoding
+        from eigenkit.core.circuit import Circuit
+
+        spec = assemble([AngleEncoding(1, "RY", angle="population")])
+        state = Circuit(spec, None, "numpy").statevector(np.zeros(0), [0.25])
+        print(np.round(np.abs(state) ** 2, 6))  # [0.75 0.25]
+        ```
     """
 
     in_features: int
     rotation: GateName = "RY"
     scale: float = 1.0
+    angle: str = "linear"
 
     def __post_init__(self) -> None:
         if self.in_features <= 0:
@@ -169,6 +194,18 @@ class AngleEncoding:
         _check_rotation("rotation", self.rotation)
         if not math.isfinite(self.scale):
             raise ValueError(f"scale must be finite, got {self.scale}")
+        if self.angle not in ("linear", "population"):
+            raise ValueError(
+                f"angle must be 'linear' or 'population', got {self.angle!r}"
+            )
+        if self.angle == "population":
+            if self.rotation not in ("RX", "RY"):
+                raise ValueError(
+                    f"angle='population' takes the rotation 'RX' or 'RY', "
+                    f"got {self.rotation!r}"
+                )
+            if self.scale != 1.0:
+                raise ValueError(f"angle='population' takes no scale, got {self.scale}")
 
     def required_qubits(self) -> int:
         """Return `in_features`, because the block uses one qubit per feature."""
@@ -199,10 +236,12 @@ class AngleEncoding:
             )
             rotate(angle, qubit=qubit)
         circuit = builder.build()
+        maps = ("population",) * self.in_features if self.angle == "population" else ()
         return IRFragment(
             gates=circuit.gates,
             n_weights=circuit.n_weights,
             n_inputs=circuit.n_inputs,
+            input_maps=maps,
         )
 
     def to_dict(self) -> dict:
@@ -219,6 +258,7 @@ class AngleEncoding:
             "in_features": self.in_features,
             "rotation": self.rotation,
             "scale": self.scale,
+            "angle": self.angle,
         }
 
     @classmethod
@@ -235,7 +275,157 @@ class AngleEncoding:
             in_features=d["in_features"],
             rotation=d["rotation"],
             scale=d["scale"],
+            angle=d.get("angle", "linear"),
         )
+
+
+@dataclass
+class _CopyEncoding:
+    """The fields, checks and gates shared by the copy encodings.
+
+    Copy `l` is rotated by `-scale * _base**l * x`.
+    """
+
+    in_features: int
+    copies: int = 1
+    scale: float = math.pi
+
+    def __post_init__(self) -> None:
+        if self.in_features <= 0:
+            raise ValueError(f"in_features must be positive, got {self.in_features}")
+        if self.copies <= 0:
+            raise ValueError(f"copies must be positive, got {self.copies}")
+        if not math.isfinite(self.scale):
+            raise ValueError(f"scale must be finite, got {self.scale}")
+
+    def required_qubits(self) -> int:
+        """Return `in_features * copies`, because every copy has its own qubit."""
+        return self.in_features * self.copies
+
+    def build(self, n_qubits: int) -> IRFragment:
+        """Build the gates of this block for a circuit with `n_qubits` qubits.
+
+        The qubits with an index of `in_features * copies` or more are left unchanged.
+
+        Args:
+            n_qubits (int): The number of qubits of the circuit being assembled.
+
+        Returns:
+            The gates of the block, as an `IRFragment`.
+        """
+        builder = CircuitBuilder(n_qubits=n_qubits)
+        inputs = builder.add_inputs(self.in_features)
+        for feature in range(self.in_features):
+            for copy in range(self.copies):
+                qubit = feature * self.copies + copy
+                builder.h(qubit)
+                builder.rz(
+                    Scale(
+                        expression=inputs[feature],
+                        factor=-self.scale * self._base**copy,
+                    ),
+                    qubit=qubit,
+                )
+        circuit = builder.build()
+        return IRFragment(
+            gates=circuit.gates,
+            n_weights=circuit.n_weights,
+            n_inputs=circuit.n_inputs,
+        )
+
+    def to_dict(self) -> dict:
+        """Return a description of this block that can be saved as JSON.
+
+        When a saved model is loaded, the `type` key selects the block class whose
+        `from_dict()` rebuilds the block.
+
+        Returns:
+            The fields of the block, and its `type`, which is the name of the class.
+        """
+        return {
+            "type": type(self).__name__,
+            "in_features": self.in_features,
+            "copies": self.copies,
+            "scale": self.scale,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict) -> Self:
+        """Rebuild a block from the output of `to_dict()`.
+
+        Args:
+            d (dict): A dictionary returned by `to_dict()`.
+
+        Returns:
+            The rebuilt block.
+        """
+        return cls(
+            in_features=d["in_features"],
+            copies=d["copies"],
+            scale=d["scale"],
+        )
+
+
+@dataclass
+class PauliEncoding(_CopyEncoding):
+    r"""Encode each input on `copies` qubits with the gates `H` and `RZ(-scale * x)`.
+
+    Copy \(l\) of input \(j\) is on qubit \(j \cdot \mathrm{copies} + l\). With
+    `copies = k`, the encoded state contains the whole frequencies 1 to \(k\) of
+    \(\mathrm{scale} \cdot x\) (Schuld et al., arXiv:2008.08605, Eq. 25). For frequencies
+    that grow exponentially with `k`, use
+    [`ExponentialEncoding`][eigenkit.core.blocks.ExponentialEncoding].
+
+    Args:
+        in_features: The number of input features. It must be positive, and a
+            `ValueError` is raised otherwise.
+        copies: The number of qubits that carry each feature. It must be positive,
+            and a `ValueError` is raised otherwise. Default: `1`.
+        scale: The factor of every angle. It must be finite, and a `ValueError` is
+            raised otherwise. Default: \(\pi\).
+
+    Example:
+        ```python
+        from eigenkit import Circuit, PauliEncoding, X
+
+        encoding = PauliEncoding(in_features=1, copies=2, scale=1.0)
+        circuit = Circuit(blocks=[encoding], observables=[X(0), X(1)])
+        circuit([], [0.3])  # [cos(0.3), cos(0.3)]
+        ```
+    """
+
+    _base = 1.0
+
+
+@dataclass
+class ExponentialEncoding(_CopyEncoding):
+    r"""Encode each input on `copies` qubits, with angles that grow as \(3^l\).
+
+    The layout and the gates are those of
+    [`PauliEncoding`][eigenkit.core.blocks.PauliEncoding], but copy \(l\) is rotated by
+    \(-\mathrm{scale} \cdot 3^l \cdot x_j\). With `copies = k`, the encoded state contains
+    every whole frequency of \(\mathrm{scale} \cdot x\) from 1 to \((3^k - 1) / 2\) (Shin
+    et al., arXiv:2206.12105, Eq. 2).
+
+    Args:
+        in_features: The number of input features. It must be positive, and a
+            `ValueError` is raised otherwise.
+        copies: The number of qubits that carry each feature. It must be positive,
+            and a `ValueError` is raised otherwise. Default: `1`.
+        scale: The factor of every angle. It must be finite, and a `ValueError` is
+            raised otherwise. Default: \(\pi\).
+
+    Example:
+        ```python
+        from eigenkit import Circuit, ExponentialEncoding, X
+
+        encoding = ExponentialEncoding(in_features=1, copies=2, scale=1.0)
+        circuit = Circuit(blocks=[encoding], observables=[X(0), X(1)])
+        circuit([], [0.3])  # [cos(0.3), cos(0.9)]
+        ```
+    """
+
+    _base = 3.0
 
 
 @dataclass
@@ -980,6 +1170,122 @@ class QubitUnitary:
 
 
 @dataclass
+class KrausChannel:
+    r"""Apply a quantum channel, given by its Kraus operators, to the given qubits.
+
+    The channel maps the density matrix as \(\rho \to \sum_i K_i \rho K_i^\dagger\),
+    once, where the block is placed, unlike a [`Noise`][eigenkit.core.noise.Noise],
+    which acts after every gate. A circuit with a channel needs a density-matrix
+    simulator: `provider="numpy"`, `QiskitAerConfig(method="density_matrix")` (or the
+    statevector method with `shots`, where each shot follows one Kraus branch),
+    `PennyLaneConfig(device_name="default.mixed")` or
+    `BraketConfig(local_backend="braket_dm")`, which runs channels on at most two
+    qubits. The other providers reject it before they compile. A channel reads no
+    weight and no input, and it has no adjoint.
+
+    [`eigenkit.core.channels`][eigenkit.core.channels] has the Kraus operators of
+    amplitude damping, phase damping and depolarizing noise, in the conventions of
+    `Noise`.
+
+    Args:
+        kraus: The Kraus operators, each a \(2^n \times 2^n\) matrix for \(n\) =
+            `len(wires)`, in the order of `wires` (the first wire is the most
+            significant bit). Their \(\sum_i K_i^\dagger K_i\) must be the identity to
+            within \(10^{-10}\). They are checked when the block is created.
+        wires: The target qubits.
+
+    Raises:
+        ValueError: If `wires` is empty, has a negative or repeated index, or the
+            operators have the wrong shape or are not trace preserving.
+
+    Example:
+        ```python
+        import numpy as np
+        from eigenkit import AngleEncoding, Circuit, Z
+        from eigenkit.core.blocks import KrausChannel
+        from eigenkit.core.channels import amplitude_damping
+
+        channel = KrausChannel(amplitude_damping(0.5), wires=(0,))
+        circuit = Circuit([AngleEncoding(1, "RX"), channel], [Z(0)], provider="numpy")
+        print(circuit(np.empty(0), np.array([np.pi])))  # [0.]
+        ```
+    """
+
+    kraus: object  # a sequence of 2-D array-likes
+    wires: tuple[int, ...]
+
+    def __post_init__(self) -> None:
+        from .channels import _validate_kraus  # lazy import: blocks stay numpy-free
+
+        wires = tuple(self.wires)
+        object.__setattr__(self, "wires", wires)
+        if len(wires) == 0:
+            raise ValueError("KrausChannel: wires must not be empty")
+        if any(q < 0 for q in wires):
+            raise ValueError(
+                f"KrausChannel: wire indices must be non-negative, got {wires}"
+            )
+        if len(set(wires)) != len(wires):
+            raise ValueError(f"KrausChannel: wire indices must be distinct, got {wires}")
+        object.__setattr__(
+            self, "_kraus", _validate_kraus(self.kraus, len(wires), "KrausChannel")
+        )
+
+    def required_qubits(self) -> int:
+        """Return `max(wires) + 1`, one more than the highest target qubit."""
+        return max(self.wires) + 1
+
+    def build(self, n_qubits: int) -> "IRFragment":
+        """Build the gate of this block for a circuit with `n_qubits` qubits.
+
+        Args:
+            n_qubits (int): The number of qubits of the circuit being assembled, which
+                is the number of qubits of the widest block in the list.
+
+        Returns:
+            One `Channel` gate, as an `IRFragment` with no weights and no inputs.
+        """
+        if n_qubits < self.required_qubits():
+            raise ValueError(
+                f"KrausChannel on wires {self.wires} needs "
+                f"{self.required_qubits()} qubits, circuit has {n_qubits}"
+            )
+        kraus = self._kraus  # type: ignore[attr-defined]
+        gate = Gate(name="Channel", qubits=self.wires, data=kraus)
+        return IRFragment(gates=(gate,), n_weights=0, n_inputs=0)
+
+    def to_dict(self) -> dict:
+        """Return a description of this block that can be saved as JSON.
+
+        Each operator is a list of rows, and each entry a pair `[re, im]`.
+
+        Returns:
+            The fields of the block, and its `type`.
+        """
+        kraus = [
+            [[[v.real, v.imag] for v in row] for row in matrix]
+            for matrix in self._kraus  # type: ignore[attr-defined]
+        ]
+        return {"type": "KrausChannel", "kraus": kraus, "wires": list(self.wires)}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "KrausChannel":
+        """Rebuild a block from the output of `to_dict()`.
+
+        Args:
+            d (dict): A dictionary returned by `to_dict()`.
+
+        Returns:
+            The rebuilt `KrausChannel`.
+        """
+        kraus = [
+            [[complex(v[0], v[1]) for v in row] for row in matrix]
+            for matrix in d["kraus"]
+        ]
+        return cls(kraus=kraus, wires=tuple(d["wires"]))
+
+
+@dataclass
 class Grover:
     r"""The Grover operator \(Q = A \cdot S_0 \cdot A^\dagger \cdot S_{\psi_1}\) used for
     amplitude estimation.
@@ -1086,6 +1392,7 @@ class Grover:
             gates=all_gates,
             n_weights=a.n_weights,
             n_inputs=a.n_inputs,
+            input_maps=a.input_maps,
         )
 
     def to_dict(self) -> dict:
@@ -1632,17 +1939,19 @@ class TrotterBlock:
 
     The block builds the time evolution under a Hermitian matrix
     \(A = \sum_k c_k P_k\), given as `(coeff, pauli_string)` terms (for example from
-    `pauli_decompose()`). It uses elementary gates only (`H`, `RX`, controlled-NOT
-    (CNOT) and `RZ`), and no dense `QubitUnitary`. It replaces applying
+    `pauli_decompose()`). It uses elementary gates only (`H`, `RX`, `RY`,
+    controlled-NOT (CNOT) and `RZ`), and no dense `QubitUnitary`. It replaces applying
     `scipy.linalg.expm(1j*A*t)` as a single opaque unitary, and it builds the
     evolution as hardware would run it.
 
-    Each term \(e^{i \cdot c \cdot P \cdot \tau}\) is built as follows. Every factor
-    of \(P\) that is not `Z` is rotated into the eigenbasis of `Z` (with `H` for `X`,
-    and \(RX(+\pi/2)\) for `Y`). A ladder of CNOT gates collects the parity of the
-    active qubits on the last one, a single \(RZ(-2c\tau)\) is applied there, and
-    then the ladder and the change of basis are undone. With the convention
-    \(RZ(\theta) = e^{-i\theta Z/2}\) of the library, this gives \(e^{+iAt}\) up to a
+    Each term \(e^{i \cdot c \cdot P \cdot \tau}\) is built as follows. A term on one
+    qubit is one rotation, \(RX\), \(RY\) or \(RZ\) of angle \(-2c\tau\). For a term on
+    more qubits, every factor of \(P\) that is not `Z` is rotated into the eigenbasis
+    of `Z` (with `H` for `X`, and \(RX(+\pi/2)\) for `Y`). A ladder of CNOT gates
+    collects the parity of the active qubits on the last one, a single
+    \(RZ(-2c\tau)\) is applied there, and then the ladder and the change of basis are
+    undone. With the convention
+    \(R_P(\theta) = e^{-i\theta P/2}\) of the library, this gives \(e^{+iAt}\) up to a
     global phase, which matches the sign of
     the reference Harrow-Hassidim-Lloyd (HHL) solver. The identity term is only a
     global phase, so it is skipped: it has no observable effect here, and it
@@ -1806,7 +2115,8 @@ def _append_pauli_exp(
 ) -> None:
     """Append ``e^{i·coeff·P·dt}`` for one Pauli string, optionally controlled.
 
-    Non-Z factors are rotated into the Z basis (H for X, ``RX(+pi/2)`` for Y, the
+    Uncontrolled, a one-qubit string is one ``RX``/``RY``/``RZ(-2·coeff·dt)``.
+    Otherwise non-Z factors are rotated into the Z basis (H for X, ``RX(+pi/2)`` for Y, the
     same convention as `CircuitBuilder.pauli_exponential()`, so no caller needs
     the discrete S/Sdg gates), a CNOT ladder accumulates their parity onto the last
     active qubit, and the rotation goes there.  ``RZ(θ) = e^{-iθZ/2}``, so the angle
@@ -1825,6 +2135,12 @@ def _append_pauli_exp(
     if not active:
         if control is not None:
             qb.phase_shift(coeff * dt, qubit=control)
+        return
+    if control is None and len(active) == 1:
+        # A one-qubit term is one rotation: RX/RY/RZ(θ) = e^{-iθP/2}, the same
+        # unitary as the change of basis around RZ, in one gate instead of three.
+        (w, ch), theta = active[0], -2.0 * coeff * dt
+        {"X": qb.rx, "Y": qb.ry, "Z": qb.rz}[ch](theta, w)
         return
     for w, ch in active:
         if ch == "X":
@@ -2156,6 +2472,10 @@ def _data_item_to_json(item) -> dict:
     """
     if item is None:
         return {"kind": "null"}
+    if isinstance(item, bool):
+        return {"kind": "bool", "value": item}  # a Measure that resets its qubit
+    if not isinstance(item, (tuple, list, float)) and hasattr(item, "__index__"):
+        return {"kind": "int", "value": int(item)}  # the classical bit of a Measure
 
     def _enc(v) -> object:
         if isinstance(v, complex):
@@ -2179,6 +2499,10 @@ def _data_item_from_json(d: dict):
     """Reconstruct one Gate.data element from a JSON-loaded dict."""
     if d["kind"] == "null":
         return None
+    if d["kind"] == "int":
+        return int(d["value"])
+    if d["kind"] == "bool":
+        return bool(d["value"])
 
     def _dec(v) -> object:
         return complex(v[0], v[1]) if isinstance(v, list) else v
@@ -2219,6 +2543,7 @@ def _circuit_spec_to_json(spec: CircuitSpec) -> dict:
         "n_weights": spec.n_weights,
         "n_inputs": spec.n_inputs,
         "gates": [_gate_to_json(g) for g in spec.gates],
+        **({"input_maps": list(spec.input_maps)} if spec.input_maps else {}),
     }
 
 
@@ -2228,6 +2553,7 @@ def _circuit_spec_from_json(d: dict) -> CircuitSpec:
         n_weights=d["n_weights"],
         n_inputs=d["n_inputs"],
         gates=tuple(_gate_from_json(g) for g in d["gates"]),
+        input_maps=tuple(d.get("input_maps", ())),
     )
 
 
@@ -2319,10 +2645,12 @@ def assemble(blocks: Iterable[Block | CircuitBuilder]) -> CircuitSpec:
     n_qubits = max(block.required_qubits() for block in block_list)
 
     all_gates: list[Gate] = []
+    input_maps: list[str | None] = []
     weight_offset = 0
     input_offset = 0
     for block in block_list:
         fragment = block.build(n_qubits)
+        input_maps += fragment.input_maps or [None] * fragment.n_inputs
         for gate in fragment.gates:
             relocated_params = tuple(
                 _relocate_parameter(p, weight_offset, input_offset) for p in gate.params
@@ -2344,4 +2672,5 @@ def assemble(blocks: Iterable[Block | CircuitBuilder]) -> CircuitSpec:
         n_weights=weight_offset,
         n_inputs=input_offset,
         gates=tuple(all_gates),
+        input_maps=tuple(input_maps),
     )

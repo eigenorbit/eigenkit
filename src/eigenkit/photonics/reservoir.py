@@ -15,7 +15,7 @@ from a Fock distribution, with a photonic `Executor`.
 
 Scope: no memory, or a classical window of inputs (`Stateless`). Carrying the
 photonic *state* from one timestep to the next (a quantum memory, like the qubit
-`Carry` policy) needs the executor to accept a Fock state as input, and is not
+`Rolling` policy) needs the executor to accept a Fock state as input, and is not
 supported yet. Policies that carry state raise an error here.
 """
 

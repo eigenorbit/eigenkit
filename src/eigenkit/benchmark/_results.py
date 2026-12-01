@@ -39,7 +39,7 @@ def _load_matplotlib(function_name: str) -> tuple[Any, Any]:
     return rc_context, plt
 
 
-_TIME_METRICS: frozenset[str] = frozenset({"fit_time", "predict_time"})
+_TIME_METRICS: frozenset[str] = frozenset({"fit_time", "predict_time", "tuning_time"})
 
 _METRIC_TITLES = {
     "accuracy": "Accuracy",
@@ -51,17 +51,26 @@ _METRIC_TITLES = {
     "mae": "MAE",
     "rmse": "RMSE",
     "mse": "MSE",
+    "nrmse": "NRMSE",
+    "nrmse_closed_loop": "Closed-loop NRMSE",
     "fit_time": "Fit time (s)",
     "predict_time": "Predict time (s)",
+    "tuning_time": "Tuning time (s)",
+    "circuits_per_prediction": "Circuits per prediction",
+    "shots_per_prediction": "Shots per prediction",
 }
 
 
-def _format_cell(metric: str, mean: float, std: float) -> str:
+def _format_number(metric: str, value: float) -> str:
     if metric in _TIME_METRICS:
         # Two significant figures: kernel fits often take milliseconds, which
         # a fixed two decimals would round to "0.00 ± 0.00".
-        return f"{mean:.2g} ± {std:.2g}"
-    return f"{mean:.3f} ± {std:.3f}"
+        return f"{value:.2g}"
+    return f"{value:.3f}"
+
+
+def _format_cell(metric: str, mean: float, std: float) -> str:
+    return f"{_format_number(metric, mean)} ± {_format_number(metric, std)}"
 
 
 def _json_safe(value: Any) -> Any:
@@ -533,11 +542,11 @@ class BenchmarkResult:
             annotations[best] = "*"
         return annotations
 
-    def table(self, show_significance: bool = False) -> str:
+    def table(self, show_significance: bool = False, interval: bool = False) -> str:
         r"""Return the results as a text table.
 
         The table is drawn with Unicode box-drawing characters and needs no optional
-        dependency.
+        dependency, unless `show_significance` or `interval` is set.
 
         Args:
             show_significance: If `True`, mark the best model with `*` or `**` when a
@@ -545,13 +554,17 @@ class BenchmarkResult:
                 \(p < 0.01\). The test needs at least `6` seeds shared by both models, so
                 with fewer seeds no model is marked, and a warning explains why.
                 The test needs pandas, from the `benchmark` extra.
+            interval: If `True`, each value is shown as `mean [low, high]`, with the
+                bootstrap interval of the mean that `bootstrap_interval()` returns
+                with its default arguments. It needs pandas.
 
         Returns:
             A string with one row per model and one column per metric. Each value is
-                shown as `mean ± std`.
+                shown as `mean ± std`, or as `mean [low, high]` with `interval`.
 
         Raises:
-            ImportError: If `show_significance` is `True` and pandas is not installed.
+            ImportError: If `show_significance` or `interval` is `True` and pandas is
+                not installed.
         """
         if not self.raw:
             return "(no results)"
@@ -567,6 +580,11 @@ class BenchmarkResult:
             annotations = {
                 metric: self._significance_annotations(metric) for metric in metrics
             }
+        intervals = (
+            {metric: self.bootstrap_interval(metric) for metric in metrics}
+            if interval
+            else {}
+        )
 
         for model in models:
             row = [model]
@@ -576,7 +594,15 @@ class BenchmarkResult:
                     row.append("—")
                     continue
                 marker = annotations.get(metric, {}).get(model, "")
-                row.append(f"{_format_cell(metric, *cell)}{marker}")
+                if interval:
+                    mean, low, high = (
+                        _format_number(metric, value)
+                        for value in intervals[metric].loc[model]
+                    )
+                    text = f"{mean} [{low}, {high}]"
+                else:
+                    text = _format_cell(metric, *cell)
+                row.append(f"{text}{marker}")
             rows.append(row)
 
         widths = [
@@ -880,6 +906,86 @@ class BenchmarkResult:
                 matrix.loc[left, right] = pvalue
                 matrix.loc[right, left] = pvalue
         return matrix
+
+    def bootstrap_interval(
+        self,
+        metric: str,
+        reference: str | None = None,
+        level: float = 0.95,
+        n_resamples: int = 20_000,
+        random_state: int | None = 42,
+    ) -> "pd.DataFrame":
+        """Return the bootstrap interval of the mean of a metric over the seeds, or with
+        `reference`, of the mean paired difference `model - reference` over the seeds
+        that both share (Pandey, arXiv:2607.09905, Sect. 4.2).
+
+        Args:
+            metric: The metric to summarise.
+            reference: The model that the others are paired with, which then has no
+                row. Default: `None`.
+            level: The coverage of the interval, strictly between `0` and `1`.
+                Default: `0.95`.
+            n_resamples: The number of resamples, at least `1`. Default: `20000`.
+            random_state: The seed of the resampling. Default: `42`.
+
+        Returns:
+            A pandas DataFrame indexed by model, with the columns `mean`, `low` and
+                `high`.
+
+        Raises:
+            ImportError: If pandas is not installed.
+            ValueError: If `metric` has no values, `reference` is not a model with
+                values, `level` is not between `0` and `1`, or `n_resamples` is below
+                `1`.
+
+        Example:
+            ```python
+            interval = results.bootstrap_interval("nrmse", reference="Persistence")
+            ```
+        """
+        try:
+            import pandas as pd
+        except ImportError as exc:
+            raise ImportError(
+                f"pandas is required for bootstrap_interval(). {_EXTRAS_HINT}"
+            ) from exc
+
+        if not 0 < level < 1:
+            raise ValueError(f"level must be between 0 and 1, got {level}")
+        if n_resamples < 1:
+            raise ValueError(f"n_resamples must be at least 1, got {n_resamples}")
+        values = {
+            model: self._metric_values_by_seed(model, metric)
+            for model in self._ordered_models()
+        }
+        values = {model: v for model, v in values.items() if v}
+        if not values:
+            raise ValueError(f"No results for metric {metric!r}.")
+        if reference is not None and reference not in values:
+            raise ValueError(f"No results for the reference {reference!r}.")
+
+        rows: dict[str, tuple[float, float, float]] = {}
+        for model, by_seed in values.items():
+            if reference is not None:
+                if model == reference:
+                    continue
+                by_seed = {
+                    seed: value - values[reference][seed]
+                    for seed, value in by_seed.items()
+                    if seed in values[reference]
+                }
+            sample = np.array([v for v in by_seed.values() if not math.isnan(v)])
+            if sample.size == 0:
+                continue
+            rng = np.random.default_rng(random_state)
+            means = sample[rng.integers(0, sample.size, (n_resamples, sample.size))]
+            low, high = np.quantile(
+                means.mean(axis=1), [(1 - level) / 2, (1 + level) / 2]
+            )
+            rows[model] = (float(sample.mean()), float(low), float(high))
+        return pd.DataFrame.from_dict(
+            rows, orient="index", columns=["mean", "low", "high"]
+        )
 
     def confusion_matrix(self, model_name: str | None = None, **kwargs) -> np.ndarray:
         """Return a scikit-learn confusion matrix computed from the stored predictions.

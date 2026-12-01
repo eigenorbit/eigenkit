@@ -44,7 +44,7 @@ flowchart TB
         direction TB
         DATA["<b>Data (IR)</b><br/>CircuitSpec · Gate · Parameter tree<br/>PauliTerm · Observable · adjoint · resolve"]
         CONS["<b>Construct</b><br/>CircuitBuilder · Block · assemble<br/>observable algebra (X/Y/Z · PauliExpr)"]
-        PROV["<b>Providers</b><br/>Provider protocol · Capabilities · registry<br/>CompiledCircuit (compile / run split)<br/>parameter_shift_jacobian (gradient floor)"]
+        PROV["<b>Providers</b><br/>Provider protocol · Capabilities · registry<br/>Noise (Kraus channels for numpy, Aer, Braket)<br/>CompiledCircuit (compile / run split)<br/>parameter_shift_jacobian (gradient floor)"]
         NPB["<b>numpy_backend.py</b><br/>built-in reference simulator<br/>analytic-adjoint gradients · zero extra deps"]
         RUN["<b>Run</b><br/>numpy Circuit (weights per call) · jacobian<br/>minimize_expectation (scipy variational spine)"]
         IFACE["<b>Interfaces</b><br/>core/interfaces.py registry<br/>numpy built-in"]
@@ -54,7 +54,7 @@ flowchart TB
     OPT["<b>optimization/</b> &nbsp;(numpy)<br/>QAOA · QUBO/Ising · max_cut"]
     CHEM["<b>chemistry/</b> &nbsp;(numpy; PySCF = extra)<br/>VQE · UCCSD · Jordan-Wigner / Bravyi-Kitaev"]
     ALGR["<b>algorithms/</b> &nbsp;(numpy)<br/>HHL · IQAE · PortfolioRiskEstimator"]
-    RESR["<b>reservoir/</b> &nbsp;(numpy)<br/>run_reservoir · state policies<br/>feature maps · LinearReadout"]
+    RESR["<b>reservoir/</b> &nbsp;(numpy)<br/>measure_reservoir · Rolling / Stateless<br/>families · diagnostics · LinearReadout"]
     QMLR["<b>qml/</b> &nbsp;(sklearn extra)<br/>QuantumKernel · QSVC / QSVR<br/>sklearn estimator base"]
     TORCHR["<b>torch/</b> &nbsp;(torch extra)<br/>TorchCircuit nn.Module · layers<br/>hybrid estimators"]
     PHOT["<b>photonics/</b> &nbsp;(perceval extra)<br/>PhotonicCircuitSpec · PercevalBackend<br/>photonic parameter-shift · Quandela Cloud"]
@@ -90,7 +90,8 @@ without being part of the circuit execution architecture:
 - **Datasets (`datasets/`).** Built-in datasets and exploratory data analysis
   (EDA) tools.
 - **Benchmarking (`benchmark/`).** Multi-seed experiments and comparisons
-  against classical machine-learning baselines.
+  against classical machine-learning baselines, including a time-series runner
+  and classical forecasting baselines.
 
 These tools interact with the library through the scikit-learn estimator
 interface rather than directly through the core execution layer.
@@ -330,7 +331,7 @@ flowchart TB
         QK["<b>qiskit</b><br/>grads: parameter-shift<br/>statevector sim"]
         BL["<b>braket (local)</b><br/>grads: parameter-shift<br/>LocalSimulator"]
         CQ["<b>cudaq</b> (opt-in)<br/>grads: parameter-shift<br/>restricted param exprs"]
-        AER["<b>qiskit-aer</b> / <b>-mps</b><br/>grads: parameter-shift<br/>dense core · matrix-product-state"]
+        AER["<b>qiskit-aer</b> / <b>-mps</b><br/>grads: parameter-shift<br/>statevector · density matrix · matrix-product-state"]
         TC["<b>tensorcircuit</b><br/>grads: jax autodiff<br/>tensor-network · jax.vmap"]
         QL["<b>qulacs</b><br/>grads: adjoint (backprop)<br/>fast C++ statevector"]
         QS["<b>qsim</b><br/>grads: parameter-shift<br/>single-precision (fp32)"]

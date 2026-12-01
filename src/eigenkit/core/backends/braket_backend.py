@@ -29,6 +29,16 @@ Amazon Web Services (AWS) tags to the task. `attach()` rebuilds a handle from th
 Amazon Resource Name (ARN) of a task submitted earlier, for example after the
 process that submitted it restarted.
 
+`BraketConfig.noise` adds a [`Noise`][eigenkit.core.noise.Noise] after every gate
+that acts on one or two qubits. It needs the local density-matrix simulator
+(`local_backend="braket_dm"`) or the DM1 device. The noise and every `Channel` are
+sent as Braket's named noise channels when they are one (amplitude damping and
+generalized amplitude damping, a Pauli channel on one qubit, two-qubit
+depolarizing or dephasing, or such a channel on each qubit), and otherwise as
+Kraus operators. Both are exact; DM1 runs the named channels, but at the time of
+writing fails to compile every `kraus` pragma, so compiling for DM1 raises
+`ValueError` for a channel that would be sent as Kraus, before any task.
+
 `sample` reads the measurement counts of the task, so it needs `shots > 0`.
 `probabilities` and `zero_state_probability` read the first result type that the
 device publishes for the configured shots, in the order `Probability`,
@@ -89,6 +99,7 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
+from ..channels import _KRAUS_TOLERANCE, _kraus_arrays
 from ..ir import (
     ALL_GATES,
     CircuitSpec,
@@ -104,6 +115,7 @@ from ..ir import (
     WeightRef,
     _data_to_array,
 )
+from ..noise import Noise, _check_noisy_gates, _coerce_noise
 from ..provider import (
     Capabilities,
     CompiledCircuit,
@@ -157,7 +169,8 @@ class BraketConfig:
             `"braket_dm"` (density matrix).
         shots: `0` means exact values (simulators only), and a positive integer
             turns on sampling with that number of shots. AWS QPUs require
-            `shots > 0`.
+            `shots > 0`. The SDK exposes no sampling seed, so shot runs are
+            unseeded and their reservoir run records have no seed entries.
         s3_bucket: The Amazon Simple Storage Service (S3) bucket for the results
             of cloud tasks. With `None`, the Braket package picks the default of
             the account.
@@ -170,6 +183,19 @@ class BraketConfig:
             `2 * n_weights` paid tasks. When it is set, compiling for a QPU issues
             a `CostWarning` that gives this count. Simulators compute gradients in
             either case.
+        noise: The [`Noise`][eigenkit.core.noise.Noise] that acts, as Braket's
+            named noise channels where it is one and `Kraus` instructions otherwise,
+            after every Braket gate on one or two qubits, or a mapping
+            of its arguments, which a saved model gives. Matrix gates stay exact,
+            and `MCX`, `MCZ` and `ControlledQubitUnitary` raise `ValueError` when the
+            circuit is compiled. With shots, `run()` and `sample()` measure an `X`
+            or `Y` term through the gates that rotate it into the `Z` basis, and
+            these gates carry the noise too, as on a device, so features with `X`
+            or `Y` differ from the exact density-matrix values of the same
+            configuration. Only `local_backend="braket_dm"` and the DM1 device run
+            noise: another `local_backend`, SV1, TN1 or a QPU raises `ValueError`
+            when the configuration is built. Any other type raises `TypeError`.
+            Default: `None`.
     """
 
     device_arn: str | None = None
@@ -179,6 +205,25 @@ class BraketConfig:
     s3_prefix: str = "braket-results"
     poll_timeout_seconds: int = 3600
     enable_gradients: bool = False
+    noise: Noise | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "noise", _coerce_noise(self.noise))
+        if self.noise is None:
+            return
+        if self.device_arn is None:
+            if self.local_backend != "braket_dm":
+                raise ValueError(
+                    f"noise needs local_backend='braket_dm' or the DM1 device "
+                    f"'arn:aws:braket:::device/quantum-simulator/amazon/dm1', got "
+                    f"local_backend={self.local_backend!r}"
+                )
+        elif self.is_qpu or self.device_arn.rsplit("/", 1)[-1] in ("sv1", "tn1"):
+            raise ValueError(
+                f"noise cannot run on {self.device_arn!r}: Kraus channels need a "
+                "density-matrix simulator. Use local_backend='braket_dm' or the DM1 "
+                "device 'arn:aws:braket:::device/quantum-simulator/amazon/dm1'."
+            )
 
     def make_backend(self) -> "BraketBackend":
         """Build the backend that this configuration describes.
@@ -340,6 +385,239 @@ def _apply_gate_symbolic(
             raise NotImplementedError(f"gate '{gate.name}' not implemented for Braket")
 
 
+# The Pauli matrices I, X, Y, Z, and the tolerance within which a channel is read
+# as one of Braket's named noise channels: the one within which the `Channel` gate
+# accepts Kraus operators as trace preserving, so that every channel it accepts as
+# a named one is sent as that and not as a `kraus` pragma, which DM1 fails on.
+_PAULI_MATRICES = (
+    np.eye(2, dtype=np.complex128),
+    np.array([[0, 1], [1, 0]], dtype=np.complex128),
+    np.array([[0, -1j], [1j, 0]], dtype=np.complex128),
+    np.diag([1, -1]).astype(np.complex128),
+)
+_NAMED_NOISE_ATOL = _KRAUS_TOLERANCE
+# The largest probabilities that Braket's TwoQubitDepolarizing and
+# TwoQubitDephasing accept: complete depolarizing and complete dephasing. A channel
+# past them is a valid channel, and is sent as `Kraus`.
+_TWO_QUBIT_DEPOLARIZING_MAX = 15 / 16
+_TWO_QUBIT_DEPHASING_MAX = 3 / 4
+
+
+def _noise_parameter(value: float) -> float:
+    """`value` in [0, 1], rounded to 14 decimals: the transfer matrix gives the
+    parameters with an error in the last bits, and the pragma reads better without
+    it (amplitude_damping(0.2), not amplitude_damping(0.19999999999999996))."""
+    return round(min(max(float(value), 0.0), 1.0), 14)
+
+
+def _pauli_transfer_matrix(matrices: Sequence[np.ndarray]) -> np.ndarray:
+    """The Pauli transfer matrix of the channel with Kraus operators `matrices`.
+
+    The Pauli strings are in the order I, X, Y, Z of each qubit, with the first qubit
+    as the most significant, as Braket and the `Channel` gate read the matrices.
+    """
+    n = int(np.log2(matrices[0].shape[0]))
+    basis = [np.array([[1.0]], dtype=np.complex128)]
+    for _ in range(n):
+        basis = [np.kron(b, p) for b in basis for p in _PAULI_MATRICES]
+    out = np.empty((len(basis), len(basis)))
+    for j, column in enumerate(basis):
+        image = sum(k @ column @ k.conj().T for k in matrices)
+        for i, row in enumerate(basis):
+            out[i, j] = np.trace(row @ image).real / 2**n
+    return out
+
+
+def _pauli_probabilities(diagonal: np.ndarray) -> np.ndarray:
+    r"""The probabilities of the Pauli channel whose transfer matrix has `diagonal`.
+
+    A Pauli channel multiplies the Pauli string \(Q\) by
+    \(\lambda_Q = \sum_P p_P \chi(P, Q)\), where \(\chi\) is \(+1\) if \(P\) and \(Q\)
+    commute and \(-1\) otherwise, so \(p_P = 4^{-n} \sum_Q \lambda_Q \chi(P, Q)\).
+    """
+    sign = np.array([[1, 1, 1, 1], [1, 1, -1, -1], [1, -1, 1, -1], [1, -1, -1, 1]])
+    n = int(round(np.log(len(diagonal)) / np.log(4)))
+    table = np.array([[1]])
+    for _ in range(n):
+        table = np.kron(table, sign)
+    return table @ diagonal / 4**n
+
+
+def _one_qubit_noise(transfer: np.ndarray):
+    """Braket's named noise channel with this one-qubit transfer matrix, or None."""
+    from braket.circuits import noises
+
+    atol = _NAMED_NOISE_ATOL
+    if abs(transfer[0, 0] - 1) > atol or np.abs(transfer[0, 1:]).max() > atol:
+        return None
+    rest = transfer.copy()
+    rest[3, 0] = 0
+    rest[np.diag_indices(4)] = 0
+    if np.abs(rest).max() > atol:
+        return None
+    x, y, z = transfer[1, 1], transfer[2, 2], transfer[3, 3]
+    gamma = 1 - z
+    # x = y = sqrt(1 - gamma) >= 0: a Z after the damping makes x and y negative
+    # with the same squares, and that channel is not one Braket names.
+    if gamma > atol and abs(x - y) <= atol and abs(x * x - z) <= atol and x >= -atol:
+        # Generalized amplitude damping: |1> decays to |0> with probability gamma
+        # times `probability`, and |0> is excited with gamma times the rest.
+        probability = (transfer[3, 0] / gamma + 1) / 2
+        if abs(probability - 1) <= atol:
+            return noises.AmplitudeDamping(_noise_parameter(gamma))
+        if -atol <= probability <= 1 + atol:
+            return noises.GeneralizedAmplitudeDamping(
+                _noise_parameter(gamma), _noise_parameter(probability)
+            )
+        return None
+    if abs(transfer[3, 0]) > atol:
+        return None
+    p = _pauli_probabilities(np.diag(transfer))
+    if p.min() < -atol:
+        return None
+    return noises.PauliChannel(*(_noise_parameter(q) for q in p[1:]))
+
+
+def _two_qubit_noise(transfer: np.ndarray) -> list | None:
+    """Braket's named noise channels with this two-qubit transfer matrix, as
+    `(channel, target positions)` pairs, or None."""
+    from braket.circuits import noises
+
+    atol = _NAMED_NOISE_ATOL
+    first, second = transfer[::4, ::4], transfer[:4, :4]
+    if np.abs(transfer - np.kron(first, second)).max() <= atol:
+        # A product of one-qubit channels, as the noise after a two-qubit gate.
+        channels = (_one_qubit_noise(first), _one_qubit_noise(second))
+        if None in channels:
+            return None
+        return [(channels[0], (0,)), (channels[1], (1,))]
+    off = transfer - np.diag(np.diag(transfer))
+    if abs(transfer[0, 0] - 1) > atol or np.abs(off).max() > atol:
+        return None
+    errors = _pauli_probabilities(np.diag(transfer))[1:]
+    if errors.min() < -atol:
+        return None
+    if np.abs(errors - errors.mean()).max() <= atol:
+        total = errors.sum()
+        if total > _TWO_QUBIT_DEPOLARIZING_MAX + atol:
+            return None
+        total = min(_noise_parameter(total), _TWO_QUBIT_DEPOLARIZING_MAX)
+        return [(noises.TwoQubitDepolarizing(total), (0, 1))]
+    # IZ, ZI and ZZ are the Pauli strings 3, 12 and 15 (I, X, Y, Z per qubit);
+    # `errors` leaves out II.
+    dephasing = np.zeros(15)
+    dephasing[[2, 11, 14]] = errors[[2, 11, 14]].mean()
+    if np.abs(errors - dephasing).max() <= atol:
+        total = 3 * dephasing[2]
+        if total > _TWO_QUBIT_DEPHASING_MAX + atol:
+            return None
+        total = min(_noise_parameter(total), _TWO_QUBIT_DEPHASING_MAX)
+        return [(noises.TwoQubitDephasing(total), (0, 1))]
+    return None
+
+
+def _noise_instructions(matrices: Sequence[np.ndarray], targets: Sequence[int]) -> list:
+    """The Braket instructions of the channel with Kraus operators `matrices`.
+
+    A channel that Braket has a named noise channel for is sent as that channel,
+    any other one as `Kraus`. Both are exact. DM1 runs the named channels but, at
+    the time of writing, fails to compile every `kraus` pragma.
+    """
+    from braket.circuits import Instruction
+    from braket.circuits import Noise as BraketNoise
+
+    matrices = [np.asarray(m, dtype=np.complex128) for m in matrices]
+    targets = [int(q) for q in targets]
+    transfer = _pauli_transfer_matrix(matrices)
+    if len(targets) == 1:
+        named = _one_qubit_noise(transfer)
+        if named is not None:
+            return [Instruction(named, targets)]
+    elif len(targets) == 2:
+        pairs = _two_qubit_noise(transfer)
+        if pairs is not None:
+            return [
+                Instruction(channel, [targets[i] for i in positions])
+                for channel, positions in pairs
+            ]
+    return [Instruction(BraketNoise.Kraus(matrices), targets)]
+
+
+def _refuse_kraus_on_dm1(circuit: CircuitSpec, noise: Noise | None) -> None:
+    """Raise before any task if a channel of `circuit` or `noise` would be sent to DM1
+    as a `kraus` pragma, which DM1 fails to compile at the time of writing.
+
+    The task would be created, and billed, before it fails on the AWS side.
+    """
+    from braket.circuits.noises import Kraus
+
+    def is_kraus(matrices, targets) -> bool:
+        return any(
+            isinstance(i.operator, Kraus) for i in _noise_instructions(matrices, targets)
+        )
+
+    for gate in circuit.gates:
+        if gate.name == "Channel" and is_kraus(_kraus_arrays(gate.data), gate.qubits):
+            raise ValueError(
+                f"the Channel on qubits {tuple(gate.qubits)} is not one of Braket's "
+                "named noise channels (amplitude damping, generalized amplitude "
+                "damping, a Pauli channel, two-qubit depolarizing or dephasing), so "
+                "it would be sent to DM1 as a kraus pragma, which DM1 fails to "
+                "compile at the time of writing; nothing was submitted. Run it on "
+                "BraketConfig(local_backend='braket_dm')."
+            )
+    if noise is not None:
+        for width in (1, 2):
+            for matrices in noise.kraus(width):
+                if is_kraus(matrices, list(range(width))):
+                    raise ValueError(
+                        f"a channel of noise on {width}-qubit gates is not one of "
+                        "Braket's named noise channels, so it would be sent to DM1 "
+                        "as a kraus pragma, which DM1 fails to compile at the time "
+                        "of writing; nothing was submitted. Run it on "
+                        "BraketConfig(local_backend='braket_dm')."
+                    )
+
+
+def _add_gates(
+    bk_circuit,
+    gates: Sequence[Gate],
+    weight_symbols: list,
+    input_symbols: list,
+    noise: Noise | None,
+) -> None:
+    """Translate `gates` into `bk_circuit`, with the channels of `noise` after gates.
+
+    The channels follow each emitted instruction that acts on one or two qubits and
+    is not a matrix gate (`Unitary`). A `Channel` becomes Braket's named noise
+    channel when it is one, otherwise one `Kraus` instruction, with no noise after
+    it. The noise after a gate is translated the same way. A gate that is built from several instructions
+    (`CRY` is two `RY` and two `CNOT`) has the channels after each of them. `MCX`
+    and `MCZ` never reach this under noise: compiling raises `ValueError` first.
+    """
+    from braket.circuits import Circuit as BraketCircuit
+
+    kraus = {} if noise is None else {1: noise.kraus(1), 2: noise.kraus(2)}
+    for gate in gates:
+        if gate.name == "Channel":
+            # A channel is exact: no noise after it. Braket's Kraus reads its
+            # matrices with the first target as the most significant bit, as here.
+            for instruction in _noise_instructions(_kraus_arrays(gate.data), gate.qubits):
+                bk_circuit.add_instruction(instruction)
+            continue
+        step = BraketCircuit()
+        _apply_gate_symbolic(step, gate, weight_symbols, input_symbols)
+        for instruction in step.instructions:
+            bk_circuit.add_instruction(instruction)
+            targets = [int(q) for q in instruction.target]
+            # Not `Circuit.apply_gate_noise`, which also puts noise on `Unitary`.
+            if instruction.operator.name == "Unitary" or len(targets) not in kraus:
+                continue
+            for matrices in kraus[len(targets)]:
+                for channel in _noise_instructions(matrices, targets):
+                    bk_circuit.add_instruction(channel)
+
+
 _SUBMIT_METHODS: frozenset[str] = frozenset(
     {"run", "sample", "probabilities", "zero_state_probability"}
 )
@@ -380,6 +658,10 @@ _MAX_AMPLITUDE_LISTING_QUBITS = 17
 # up to max 8 qubits"), and both exact paths need the one over every qubit:
 # 4**8 = 65,536 complex entries.
 _MAX_DENSITY_MATRIX_QUBITS = 8
+# The widest circuit that each managed simulator runs: "SV1 ... up to 34 qubits",
+# "DM1 ... up to 17 qubits" (Developer Guide, "Amazon Braket supported
+# simulators"). `Capabilities.max_qubits` refuses a wider circuit before any task.
+_MANAGED_SIMULATOR_QUBITS = {"sv1": 34, "dm1": 17}
 
 # AWS resource-tag limits for CreateQuantumTask.
 _MAX_TAGS = 50
@@ -393,6 +675,25 @@ _RESERVED_TAG_PREFIX = "aws:"
 
 # `AwsQuantumTask.result()` returns None for these, instead of a result.
 _NO_RESULT_STATES = frozenset({"FAILED", "CANCELLED"})
+
+
+def _no_result_message(task, poll_timeout_seconds: int) -> str:
+    """Why `task.result()` returned None: the task ended without a result (with the
+    reason Braket gives), or it is still running after the poll timeout."""
+    state = task.state()
+    if state in _NO_RESULT_STATES:
+        reason = ""
+        metadata = getattr(task, "metadata", None)
+        if metadata is not None:
+            reason = (metadata() or {}).get("failureReason") or ""
+        return f"Braket task {task.id} ended {state} and has no result" + (
+            f": {reason}" if reason else "."
+        )
+    return (
+        f"Braket task {task.id} returned no result: it is still {state} "
+        f"after poll_timeout_seconds={poll_timeout_seconds}. Call "
+        f"result() again to keep waiting."
+    )
 
 
 def _check_submit_method(method: str) -> None:
@@ -698,7 +999,7 @@ class BraketJobHandle:
         """
         result = self._task.result()
         if result is None:
-            raise RuntimeError(self._no_result_message())
+            raise RuntimeError(_no_result_message(self._task, self._poll_timeout_seconds))
         if self._method == "sample":
             return self._decode_counts(result)
         if self._method == "run":
@@ -706,16 +1007,6 @@ class BraketJobHandle:
             self._check_values(values)
             return _aggregate_values(values, self._aggregation_plan)
         return self._decode_distribution(result)
-
-    def _no_result_message(self) -> str:
-        state = self._task.state()
-        if state in _NO_RESULT_STATES:
-            return f"Braket task {self._task.id} ended {state} and has no result."
-        return (
-            f"Braket task {self._task.id} returned no result: it is still {state} "
-            f"after poll_timeout_seconds={self._poll_timeout_seconds}. Call "
-            f"result() again to keep waiting."
-        )
 
     def _mismatch(self, detail: str) -> ValueError:
         return ValueError(
@@ -920,12 +1211,24 @@ class BraketCompiled(CompiledCircuit):
             warn (bool): Whether to issue the cost warnings for a cloud device. It
                 is `False` only for the shifted copies that `compile_shifted`
                 builds. Default: `True`.
+
+        Raises:
+            ValueError: If a QPU run has `shots <= 0`; if, on DM1, a `Channel` or a
+                channel of `noise` is not one of Braket's named noise channels and
+                would be sent as a `kraus` pragma; or if the noise meets a gate it
+                cannot follow (`MCX`, `MCZ`, `ControlledQubitUnitary`).
         """
         if config.is_qpu and config.shots <= 0:
             raise ValueError(
                 f"shots must be > 0 for QPU runs (device_arn={config.device_arn!r}). "
                 f"Set BraketConfig(shots=N, ...)."
             )
+        if (
+            config.device_arn is not None
+            and config.device_arn.rsplit("/", 1)[-1] == "dm1"
+        ):
+            _require_braket()
+            _refuse_kraus_on_dm1(circuit, config.noise)
         if warn and config.is_cloud:
             warnings.warn(
                 f"Braket cloud run will incur AWS charges (device_arn="
@@ -947,6 +1250,8 @@ class BraketCompiled(CompiledCircuit):
         pauli_factory = {"X": BraketX, "Y": BraketY, "Z": BraketZ}
         self._LocalSimulator = LocalSimulator
 
+        if config.noise is not None:
+            _check_noisy_gates(circuit.gates)
         self._config = config
         self._observables = tuple(observables)
         self._n_qubits = circuit.n_qubits
@@ -955,10 +1260,13 @@ class BraketCompiled(CompiledCircuit):
 
         def gates_only():
             bk_circuit = BraketCircuit()
-            for gate in circuit.gates:
-                _apply_gate_symbolic(
-                    bk_circuit, gate, self._weight_symbols, self._input_symbols
-                )
+            _add_gates(
+                bk_circuit,
+                circuit.gates,
+                self._weight_symbols,
+                self._input_symbols,
+                config.noise,
+            )
             return bk_circuit
 
         # One expectation result per unique Pauli term, then aggregated per
@@ -998,6 +1306,30 @@ class BraketCompiled(CompiledCircuit):
                 bk_circuit.expectation(observable=bk_obs, target=targets)
             self._group_circuits.append(bk_circuit)
         self._parametric_circuit = self._group_circuits[0]
+        # With shots and noise, `run` measures through basis-rotated circuits that
+        # carry the noise, as Aer does, because a device rotates for an expectation
+        # result type without it. One entry per group, over the unique terms.
+        self._measured_groups = None
+        if config.shots > 0 and config.noise is not None:
+            self._measured_groups = []
+            for members in self._term_groups:
+                basis = ["I"] * circuit.n_qubits
+                plans = []
+                for index in members:
+                    for letter, qubit in unique_terms[index].paulis:
+                        basis[qubit] = letter
+                    plans.append(
+                        _sampling.TermPlan(
+                            observable_index=index,
+                            coeff=1.0,
+                            qubits=tuple(
+                                sorted(q for _, q in unique_terms[index].paulis)
+                            ),
+                        )
+                    )
+                self._measured_groups.append(
+                    _sampling.MeasurementGroup(basis=tuple(basis), terms=tuple(plans))
+                )
         # Kept for lazy probability-circuit construction.
         self._ir_for_zsp = circuit
         # The probability circuit is separate because mixing expectation
@@ -1007,7 +1339,9 @@ class BraketCompiled(CompiledCircuit):
         # The sample and exact shots=0 circuits, keyed (method, result type)
         # and built lazily the same way. The `Probability` circuit is
         # `_zsp_circuit`, shared by `probabilities` and ZSP.
-        self._measurement_circuits: dict[tuple[str, str | None], object] = {}
+        self._measurement_circuits: dict[
+            tuple[str, str | None, tuple[str, ...] | None], object
+        ] = {}
         self._n_gates = len(circuit.gates)
         self._n_unique_pauli_terms = len(unique_terms)
         self._n_observables = len(observables)
@@ -1119,15 +1453,35 @@ class BraketCompiled(CompiledCircuit):
 
         Returns:
             One expectation value for each observable (for each sample, in a batch).
+
+        Raises:
+            RuntimeError: If a task has no result, because it ended `FAILED` or
+                `CANCELLED` (the message gives Braket's reason), or because the wait
+                timed out. With a batch, it is raised from the error that names the
+                sample.
         """
         return batch_call(self._run_one, weights, inputs)
 
     def _run_one(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
         values = np.empty(self._n_unique_pauli_terms)
+        if self._measured_groups is not None:
+            counts = [
+                self._evaluate("sample", weights, inputs, group.basis)
+                for group in self._measured_groups
+            ]
+            values = _sampling.expectations_from_counts(
+                self._measured_groups, counts, len(values), self._n_qubits
+            )
+            return _aggregate_values(values, self._aggregation_plan)
         for circuit, members in zip(self._group_circuits, self._term_groups):
-            result = self.device.run(
+            task = self.device.run(
                 circuit, inputs=self._binding(weights, inputs), **self._run_kwargs()
-            ).result()
+            )
+            result = task.result()
+            if result is None:
+                raise RuntimeError(
+                    _no_result_message(task, self._config.poll_timeout_seconds)
+                )
             values[members] = result.values
         return _aggregate_values(values, self._aggregation_plan)
 
@@ -1177,8 +1531,11 @@ class BraketCompiled(CompiledCircuit):
                 It is also raised if `method` is `"run"` and the observables need
                 more than one task, because a handle tracks one task. This happens
                 with `shots > 0` when the terms do not all commute qubit-wise. Use
-                `run()`, or split the observables into sets that commute. Nothing
-                is submitted in any of these cases.
+                `run()`, or split the observables into sets that commute. With
+                `shots > 0` and noise, `"run"` raises too, because `run()` measures
+                through noisy basis rotations and a handle reads the expectation
+                values of the device; use `run()`. Nothing is submitted in any of
+                these cases.
         """
         _check_submit_method(method)
         _check_one_sample("submit", weights, inputs)
@@ -1193,6 +1550,12 @@ class BraketCompiled(CompiledCircuit):
         return self._handle(task, method)
 
     def _check_one_task(self) -> None:
+        if self._measured_groups is not None:
+            raise ValueError(
+                "with shots and noise, run() measures through basis rotations that "
+                "carry the noise, and a handle of method='run' reads the expectation "
+                "values that the device computes without them. Use run()."
+            )
         if len(self._term_groups) > 1:
             raise ValueError(
                 f"these observables need {len(self._term_groups)} tasks at "
@@ -1231,8 +1594,9 @@ class BraketCompiled(CompiledCircuit):
             ValueError: If the configuration is not a cloud configuration, if
                 `task_id` is not the ARN of a Braket quantum task, if `method`
                 is not in `submit_methods`, or if `method` is `"run"` and the
-                observables need more than one task (see `submit()`). The Braket
-                package is not called in any of these cases.
+                observables need more than one task, or the configuration has
+                shots and noise (see `submit()`). The Braket package is not called
+                in any of these cases.
         """
         if not self._config.is_cloud:
             raise ValueError(
@@ -1278,7 +1642,7 @@ class BraketCompiled(CompiledCircuit):
             self._config.device_arn or f"LocalSimulator({self._config.local_backend!r})"
         )
 
-    def _circuit_for(self, method: str):
+    def _circuit_for(self, method: str, basis: tuple[str, ...] | None = None):
         if method == "run":
             self._check_one_task()
             return self._parametric_circuit
@@ -1299,10 +1663,10 @@ class BraketCompiled(CompiledCircuit):
         )
         if result_type == "Probability":
             return self._zero_state_circuit()
-        key = (method, result_type)
+        key = (method, result_type, basis)
         if key not in self._measurement_circuits:
             self._measurement_circuits[key] = self._build_measurement_circuit(
-                method, result_type
+                method, result_type, basis
             )
         return self._measurement_circuits[key]
 
@@ -1317,13 +1681,13 @@ class BraketCompiled(CompiledCircuit):
         from braket.circuits import Circuit as BraketCircuit
 
         bk_circuit = BraketCircuit()
-        for gate in self._ir_for_zsp.gates:
-            _apply_gate_symbolic(
-                bk_circuit,
-                gate,
-                self._weight_symbols,
-                self._input_symbols,
-            )
+        _add_gates(
+            bk_circuit,
+            self._ir_for_zsp.gates,
+            self._weight_symbols,
+            self._input_symbols,
+            self._config.noise,
+        )
         if cover_every_qubit:
             used = {int(qubit) for qubit in bk_circuit.qubits}
             for qubit in range(self._n_qubits):
@@ -1343,13 +1707,26 @@ class BraketCompiled(CompiledCircuit):
         bk_circuit.probability(target=list(range(self._n_qubits)))
         return bk_circuit
 
-    def _build_measurement_circuit(self, method: str, result_type: str | None):
+    def _build_measurement_circuit(
+        self,
+        method: str,
+        result_type: str | None,
+        basis: tuple[str, ...] | None = None,
+    ):
         """Lazily build the circuit for `sample` (no result type: the task
-        returns measurement counts) or an exact shots=0 result type."""
+        returns measurement counts, in `basis` when given) or an exact shots=0
+        result type."""
         if result_type is None:
             # Braket measures the qubits the circuit uses; the decode fills
             # the others in as 0, so no identity is needed on hardware.
-            return self._gate_circuit(cover_every_qubit=False)
+            bk_circuit = self._gate_circuit(cover_every_qubit=False)
+            if basis is not None:
+                rotations = [
+                    Gate(name, (qubit,))
+                    for name, qubit in _sampling.rotation_gates(basis)
+                ]
+                _add_gates(bk_circuit, rotations, [], [], self._config.noise)
+            return bk_circuit
         bk_circuit = self._gate_circuit(cover_every_qubit=True)
         n_qubits = self._n_qubits
         if result_type == "StateVector":
@@ -1366,16 +1743,27 @@ class BraketCompiled(CompiledCircuit):
             raise ValueError(f"no circuit for result type {result_type!r}")
         return bk_circuit
 
-    def _evaluate(self, method: str, weights: np.ndarray, inputs: np.ndarray):
+    def _evaluate(
+        self,
+        method: str,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ):
         """Run `method` as one blocking task and decode it like its handle."""
-        circuit = self._circuit_for(method)
+        circuit = self._circuit_for(method, basis)
         task = self.device.run(
             circuit, inputs=self._binding(weights, inputs), **self._run_kwargs()
         )
         return self._handle(task, method).result()
 
-    def sample(self, weights: np.ndarray, inputs: np.ndarray) -> dict[str, int]:
-        """Measure one sample in the computational basis and return the histogram.
+    def sample(
+        self,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ) -> dict[str, int]:
+        """Measure one sample and return the histogram.
 
         It runs one task with the configured shots and no result type, and reads
         the measurement counts of the task. A qubit that no gate acts on is
@@ -1384,6 +1772,8 @@ class BraketCompiled(CompiledCircuit):
         Args:
             weights (np.ndarray): A 1-D parameter vector.
             inputs (np.ndarray): A 1-D vector of input features.
+            basis (tuple[str, ...] | None): One letter of `X`, `Y`, `Z` or `I` for
+                each qubit. `None` measures every qubit in `Z`. Default: `None`.
 
         Returns:
             counts (dict[str, int]): The number of shots for each measured
@@ -1395,7 +1785,7 @@ class BraketCompiled(CompiledCircuit):
                 shots), or if `weights` or `inputs` is not 1-D. Nothing runs then.
         """
         _check_one_sample("sample", weights, inputs)
-        return self._evaluate("sample", weights, inputs)
+        return self._evaluate("sample", weights, inputs, basis)
 
     def probabilities(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
         """Return the measurement distribution over all `2**n_qubits` basis states.
@@ -1515,20 +1905,30 @@ class BraketBackend:
 
         It supports every gate except `AmplitudeEncoding`, `CPHASE` and
         `ControlledQubitUnitary`, which this backend does not translate into Braket
-        circuits. It can sample with a finite number of shots. It has no native
-        batching, so `run()` loops over the samples itself. It has no limit on the
-        number of qubits. See
+        circuits. On the density-matrix simulators (`local_backend="braket_dm"` and
+        DM1) it also runs a `Channel` on at most two qubits, the limit of Braket's
+        `Kraus`. It can sample with a finite number of shots. It
+        has no native batching, so `run()` loops over the samples itself. SV1 runs
+        at most 34 qubits and DM1 at most 17, the limits of the service; the local
+        simulators and the QPUs declare none here. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         # AmplitudeEncoding has no native state-initialization primitive in
         # Braket circuits. Exclude DATA_GATES that are unsupported so the
         # dispatch layer surfaces a clear error before attempting to compile.
+        arn = self.config.device_arn
+        device = None if arn is None else arn.rsplit("/", 1)[-1]
+        density = (
+            self.config.local_backend == "braket_dm" if arn is None else device == "dm1"
+        )
         return Capabilities(
             supported_gates=ALL_GATES
-            - frozenset({"AmplitudeEncoding", "CPHASE", "ControlledQubitUnitary"}),
+            - frozenset({"AmplitudeEncoding", "CPHASE", "ControlledQubitUnitary"})
+            | ({"Channel"} if density else set()),
+            max_channel_qubits=2,
             supports_batching=False,
             supports_shots=True,
-            max_qubits=None,
+            max_qubits=_MANAGED_SIMULATOR_QUBITS.get(device),
         )
 
     def compile(

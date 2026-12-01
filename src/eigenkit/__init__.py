@@ -22,8 +22,11 @@ Import the names you use instead.
 from . import configs
 from .circuit import Circuit
 from .configs import (
+    AngleEncoding,
     Encoding,
+    ExponentialEncoding,
     NumpyConfig,
+    PauliEncoding,
     Reuploading,
     StrongVariational,
     Variational,
@@ -32,6 +35,7 @@ from .core import (
     CircuitBuilder,
     CostWarning,
     JobHandle,
+    Noise,
     NumpySimulator,
     Observable,
     VariationalResult,
@@ -250,7 +254,10 @@ __all__ = [
     "MinMaxNorm",
     "OrthogonalQNN",
     # block classes
+    "AngleEncoding",
     "Encoding",
+    "PauliEncoding",
+    "ExponentialEncoding",
     "Variational",
     "StrongVariational",
     "Reuploading",
@@ -282,6 +289,8 @@ __all__ = [
     "QiskitRuntimeJobHandle",
     "JobHandle",
     "CostWarning",
+    # gate noise
+    "Noise",
     # observable construction
     "Observable",
     "X",

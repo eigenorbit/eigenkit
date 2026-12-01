@@ -113,6 +113,7 @@ from . import _sampling
 from ._kernel_support import (
     ProbabilityJobHandle,
     job_result,
+    physical_indices,
     transpiled_resources,
     zero_fraction,
 )
@@ -327,12 +328,12 @@ def _error_profile_success_probability(circuit, backend) -> float | None:
     double = profile.two_qubit_gate_depolarizing_error_parameters
     readout = profile.readout_errors
     probability = 1.0
+    physical = physical_indices(circuit)
     for instruction in circuit.data:
         name = instruction.operation.name
         try:
             qubits = [
-                backend.index_to_qubit_name(circuit.find_bit(q).index)
-                for q in instruction.qubits
+                backend.index_to_qubit_name(physical[q]) for q in instruction.qubits
             ]
         except Exception:  # noqa: BLE001 — an unnamed wire carries no error rate
             continue
@@ -752,26 +753,38 @@ class IQMCompiled(CompiledCircuit):
             poll_timeout_seconds=self._config.poll_timeout_seconds,
         )
 
-    def counts(self, weights: np.ndarray, inputs: np.ndarray) -> dict[str, int]:
-        """Measure one sample in the computational basis and return the histogram.
+    def counts(
+        self,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ) -> dict[str, int]:
+        """Measure one sample and return the histogram.
 
-        It runs one job of `shots` shots, measured in the `Z` basis with no change
-        of basis.
+        It runs one job of `shots` shots, measured in the `Z` basis on every qubit
+        unless `basis` says otherwise.
 
         Args:
             weights (np.ndarray): A 1-D parameter vector.
             inputs (np.ndarray): A 1-D vector of input features.
+            basis (tuple[str, ...] | None): One letter of `X`, `Y`, `Z` or `I` for
+                each qubit. `None` measures every qubit in `Z`. Default: `None`.
 
         Returns:
             counts (dict[str, int]): The number of shots for each measured
                 bitstring. The leftmost bit of each key is qubit `0`.
         """
         z_basis = ("Z",) * self._n_qubits
-        job = self._submit_bases([z_basis], weights, inputs)
+        job = self._submit_bases([basis or z_basis], weights, inputs)
         result = job_result(job, self._config.poll_timeout_seconds)
         return _sampling.normalize_counts(_counts_list(result, 1)[0], self._n_qubits)
 
-    def sample(self, weights: np.ndarray, inputs: np.ndarray) -> dict[str, int]:
+    def sample(
+        self,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ) -> dict[str, int]:
         """Return the same histogram as `counts()`.
 
         This is an alias of
@@ -781,12 +794,14 @@ class IQMCompiled(CompiledCircuit):
         Args:
             weights (np.ndarray): A 1-D parameter vector.
             inputs (np.ndarray): A 1-D vector of input features.
+            basis (tuple[str, ...] | None): The measurement basis, as in `counts()`.
+                Default: `None`.
 
         Returns:
             counts (dict[str, int]): The number of shots for each measured
                 bitstring.
         """
-        return self.counts(weights, inputs)
+        return self.counts(weights, inputs, basis)
 
     def probabilities(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
         """Return the measurement distribution over all `2**n_qubits` basis states.

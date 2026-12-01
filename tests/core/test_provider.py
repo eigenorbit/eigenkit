@@ -19,7 +19,7 @@ from eigenkit.core.backends.pennylane_backend import (
 )
 from eigenkit.core.backends.qiskit_backend import QiskitBackend  # noqa: E402
 from eigenkit.core.blocks import AngleEncoding, BasicVariational, assemble
-from eigenkit.core.ir import CircuitSpec, Gate, Observable
+from eigenkit.core.ir import CircuitSpec, Constant, Gate, Observable
 from eigenkit.core.observables import all_z
 from eigenkit.core.provider import (
     _EXTRA_HINT,
@@ -110,6 +110,50 @@ class TestValidation:
         )
         with pytest.raises(ValueError, match="5 qubits"):
             validate_circuit(ir, capabilities)
+
+    def test_a_refused_matrix_names_the_gate_reservoirs(self):
+        capabilities = Capabilities(
+            supported_gates=frozenset({"H", "QubitUnitary"}),
+            supports_batching=False,
+            supports_shots=False,
+            max_matrix_qubits=2,
+        )
+        matrix = Gate("QubitUnitary", (0, 1, 2), (), data=np.eye(8))
+        ir = CircuitSpec(n_qubits=3, n_weights=0, n_inputs=0, gates=(matrix,))
+        with pytest.raises(ValueError, match="3 qubits.*at most 2.*steps=k"):
+            validate_circuit(ir, capabilities)
+        without = Capabilities(frozenset({"H"}), False, False)
+        with pytest.raises(ValueError, match="QubitUnitary.*steps=k"):
+            validate_circuit(ir, without)
+        narrow = Gate("QubitUnitary", (0, 1), (), data=np.eye(4))
+        validate_circuit(  # within the limit
+            CircuitSpec(n_qubits=3, n_weights=0, n_inputs=0, gates=(narrow,)),
+            capabilities,
+        )
+
+    @pytest.mark.parametrize(
+        "gate",
+        [
+            Gate("Reset", (0, 1)),
+            Gate("Reset", ()),
+            Gate("Reset", (0,), (Constant(1.0),)),
+            Gate("Reset", (0,), data=(0,)),
+            Gate("Reset", (0,), adjoint=True),
+        ],
+        ids=["two qubits", "no qubit", "a parameter", "data", "adjoint"],
+    )
+    def test_a_malformed_reset_is_refused(self, gate):
+        """Checked on every provider, before NumPy reshapes it or a device runs it."""
+        capabilities = Capabilities(frozenset({"Reset"}), False, False)
+        ir = CircuitSpec(n_qubits=2, n_weights=0, n_inputs=0, gates=(gate,))
+        with pytest.raises(ValueError, match="a Reset acts on one qubit"):
+            validate_circuit(ir, capabilities)
+        validate_circuit(  # the well-formed one
+            CircuitSpec(
+                n_qubits=2, n_weights=0, n_inputs=0, gates=(Gate("Reset", (1,)),)
+            ),
+            capabilities,
+        )
 
 
 class TestCapabilities:

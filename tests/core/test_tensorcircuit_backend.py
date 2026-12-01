@@ -78,6 +78,20 @@ class TestForwardParity:
         assert ref.shape == tcc.shape == (5, 3)
         assert np.allclose(ref, tcc, atol=1e-9)
 
+    def test_qubit_unitary_on_permuted_wires(self):
+        # A dense matrix on the wires (2, 0, 1): a wrong bit order changes the values.
+        from scipy.stats import unitary_group
+
+        from eigenkit.core.blocks import QubitUnitary
+
+        U = unitary_group.rvs(8, random_state=4)
+        ir = assemble([AngleEncoding(in_features=3), QubitUnitary(U, wires=(2, 0, 1))])
+        obs = [from_string(s) for s in ("Z0", "Z1", "Z2", "X0 Y2", "Z1 X2")]
+        x = np.array([[0.3, -0.5, 1.1], [0.9, 0.2, -0.4]])
+        ref = Circuit(ir, obs, "numpy", "numpy")(np.empty(0), x)
+        tcc = Circuit(ir, obs, "tensorcircuit", "numpy")(np.empty(0), x)
+        assert np.allclose(ref, tcc, atol=1e-9)
+
 
 class TestGradientParity:
     def test_weight_jacobian_matches_numpy(self, ir, weights, inputs):

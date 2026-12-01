@@ -113,6 +113,12 @@ circuit.zero_state_probability(weights, x)
 circuit.probabilities(weights, x)  # shape (2**n_qubits,)
 ```
 
+`density_matrix(weights, inputs)` gives the density matrix, of shape
+`(2**n_qubits, 2**n_qubits)`, on NumPy and on the density-matrix method of Aer.
+`sample(weights, inputs, basis=None)` gives the histogram of measured bitstrings on a
+provider with shots. `basis="X"`, or one letter per qubit such as `basis="ZX"`,
+measures in another basis. See [QPU and cloud workflows](qpu.md#sampling-counts-probabilities-and-qaoa-on-hardware).
+
 A circuit with no trainable weights, such as the inversion circuit of a kernel that
 uses only data, takes an empty weight vector: `inversion.zero_state_probability([], x)`.
 

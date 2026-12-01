@@ -74,6 +74,9 @@ Each entry in `models` must be one of the following:
    `CustomQuantumClassifier`.
 2. A **built-in scikit-learn estimator**, that is, a class from the `sklearn`
    package, such as `SVC`, `RandomForestClassifier` or `LinearRegression`.
+3. An **estimator of `eigenkit.benchmark`**: `PersistenceRegressor`,
+   `EchoStateRegressor` or `ContainmentKernelRegressor`, the classical references
+   for time series.
 
 Models from other libraries are not accepted yet. This includes XGBoost,
 LightGBM and custom `BaseEstimator` subclasses defined outside `sklearn`.
@@ -97,6 +100,10 @@ value.
 | `save_dir` | `None` | If set, the directory where each fitted model is saved after every seed (see below). |
 | `store_predictions` | `False` | If `True`, the result keeps `y_true`, `y_pred` and, when available, `y_prob` for the last seed. |
 | `validation_size` | `0.15` | The fraction of the data kept for validation. |
+| `task` | `"tabular"` | `"tabular"` fits each model on the training rows. `"timeseries"` runs each model in time order over the whole series (see [Time series](#time-series)). |
+| `tuning_budget` | `None` | With `"timeseries"`, the number of settings tried on the validation rows for each model with a search space. |
+| `search_space` | `None` | With `"timeseries"`, `{model name: {parameter: distribution or list}}`, which replaces the default space of that model. |
+| `closed_loop_steps` | `None` | With `"timeseries"`, the number of test rows, at least 2, that each model reading the previous target also predicts in a closed loop. |
 
 If you call `compare(models)` with no other argument, the benchmark uses the
 `breast_cancer_wisconsin` dataset. The default `test_size` here is `0.15`, which
@@ -150,7 +157,7 @@ When `save_dir` is set, each model is written to a file after `fit()`:
 | Model type | Output file |
 |---|---|
 | eigenkit | `{ModelName}_seed{N}.eigenkit`, written with `save()` |
-| built-in scikit-learn | `{ModelName}_seed{N}.joblib`, written with `joblib.dump` |
+| built-in scikit-learn, or of `eigenkit.benchmark` | `{ModelName}_seed{N}.joblib`, written with `joblib.dump` |
 
 ```python
 compare(
@@ -191,13 +198,63 @@ provide it. For a model without `predict_proba`, requesting `roc_auc` issues a
 
 The available metrics are `r2` (the coefficient of determination), `mae` (the
 mean absolute error), `rmse` (the root mean squared error), `mse` (the mean
-squared error), `fit_time` and `predict_time`. The type of task is taken from
+squared error), `nrmse` (the root mean squared error over the standard deviation of
+the targets), `fit_time` and `predict_time`. The type of task is taken from
 the first model: a model that inherits from `RegressorMixin` makes it a
 regression task.
 
 When `metrics` is `None`, the benchmark computes `r2`, `mae`, `mse`, `fit_time`
-and `predict_time`. `rmse` is not computed by default, so request it by name if
-you need it.
+and `predict_time`. Request `rmse` and `nrmse` by name if you need them.
+
+### Time series
+
+With `task="timeseries"`, each model runs once, in time order, over the training,
+validation and test rows as one series, and is scored on the test rows. `compare`
+leaves the data as it is: a model with `scale_inputs` scales it, and its `washout`
+drops the first steps. The default metrics are `nrmse` (the root mean squared
+error over the standard deviation of the targets, so predicting the mean scores
+1), `mae`, `fit_time`, `predict_time`, `tuning_time`, `circuits_per_prediction`
+and `shots_per_prediction`. With `tuning_budget`, each model with a search space
+is tuned on the validation rows first.
+
+A reservoir regressor with `input_mode="autoregressive"` is fitted on the targets
+alone, and one with `"hybrid"` on the rows and the targets. Both read the previous
+target, so the dataset needs horizon 1: with a longer horizon, the target of a
+row is unknown at the next row. `compare` tunes, fits and scores every model
+one step ahead, the reservoir regressors with `feedback="teacher"`. With
+`closed_loop_steps`, each model that reads the previous target also predicts the
+first test rows in a closed loop: it continues from the end of its fit, reads its
+own predictions as the previous target, and `nrmse_closed_loop` scores it. Only
+these models get a closed-loop row.
+
+`eigenkit.benchmark` has three classical estimators for this task:
+
+- `PersistenceRegressor(horizon=1)` predicts the last observed value as the next one.
+- `EchoStateRegressor` is an echo state network with a ridge readout. It takes whole
+  series and starts each one from the zero state. `input_mode` sets what it reads: the
+  drive, the previous value of the series, or both.
+- `ContainmentKernelRegressor(window, encoding)` is a kernel ridge regression over a
+  window of inputs. Its kernel covers every feature of a window reservoir that writes
+  each input once, with the frequencies 1 to \(F\). `encoding` sets \(F\) (Xia et al.,
+  arXiv 2026, Theorem 2).
+
+The [laser example](../examples/reservoir-laser.md) compares an echo state network
+with a quantum reservoir.
+
+```python
+from eigenkit.benchmark import EchoStateRegressor, PersistenceRegressor, compare
+
+models = {
+    "esn": EchoStateRegressor(input_mode="hybrid"),
+    "persistence": PersistenceRegressor(),
+}
+result = compare(models, "narma10", task="timeseries", closed_loop_steps=50)
+print(result.table())
+```
+
+On the run used for this guide, the hybrid echo state network had an NRMSE of
+`0.28` one step ahead and `0.40` over the 50 closed-loop steps, and persistence
+`1.03`, the mean over the 5 seeds.
 
 ### Custom metrics
 
@@ -224,6 +281,11 @@ metrics = [
 ]
 ```
 
+`direction_accuracy(threshold=0.0)` is a ready-made metric for time series. It gives
+the share of rows where the predicted move matches the true move. A move is up, down
+or flat, measured from the previous target. A change smaller than `threshold` counts as flat
+(Domingo, arXiv 2023, Sect. 3.1.5).
+
 ## `BenchmarkResult`
 
 `compare()` returns a `BenchmarkResult`. It holds the raw values for every seed,
@@ -245,13 +307,14 @@ results.
 
 | Method | Description |
 |---|---|
-| `table(show_significance=False)` | A text table with `mean ± std` for each model and metric. It needs no optional dependency. With `show_significance=True`, the best model is marked with `*` or `**` when a test against another model gives \(p < 0.05\) or \(p < 0.01\). |
+| `table(show_significance=False, interval=False)` | A text table with `mean ± std` for each model and metric. The default flags work with the core install. With `show_significance=True`, the best model is marked with `*` or `**` when a test against another model gives \(p < 0.05\) or \(p < 0.01\). With `interval=True`, each value is `mean [low, high]`, the bootstrap interval of the mean. Both flags need `pandas`. |
 | `plot(save_path=None, theme="light")` | A grouped bar chart with error bars. `theme` is `"light"` or `"dark"`. It needs `matplotlib`. |
 | `plot_history(save_path=None, theme="light", seed="last")` | The training and validation loss curves of the models that record them. `seed` chooses the run to draw: `"last"` or an integer index. It needs `matplotlib`. |
 | `to_dataframe()` | A DataFrame with one row per seed and metric. It needs `pandas`. |
 | `best_model(metric=None, seed="last")` | The fitted estimator with the best mean on `metric`, taking the direction of the metric into account. |
 | `predict(X, metric=None)` | A shortcut for `best_model(metric=metric).predict(X)`. |
 | `inference(X, models=None, seed="last")` | The predictions and probabilities of all fitted models, or of the selected ones. |
+| `bootstrap_interval(metric, reference=None, level=0.95)` | A DataFrame with the columns `mean`, `low` and `high` for each model. It gives the bootstrap interval of the mean of a metric over the seeds. With `reference`, it gives the interval of the mean paired difference from that model (Pandey, arXiv 2026, Sect. 4.2). `n_resamples=20000` and `random_state=42` are the other arguments. It needs `pandas`. |
 | `significance_test(metric, method="wilcoxon")` | A matrix of p-values for each pair of models, computed from the scores of each seed. `method="ttest"` is also supported. It needs `pandas` and `scipy`. |
 | `confusion_matrix(model_name=None, **kwargs)` | A scikit-learn confusion matrix computed from the stored predictions. `**kwargs` are passed to `sklearn.metrics.confusion_matrix`. It needs `store_predictions=True`. |
 | `save(path)` | Writes the numeric results to a JSON file. The fitted estimators are not saved. |

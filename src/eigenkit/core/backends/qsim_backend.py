@@ -93,8 +93,10 @@ if sys.platform == "darwin":
 
 
 # Gate set qsim/Cirq supports through this adapter. QubitUnitary runs as a `cirq.MatrixGate` on
-# at most `_MATRIX_QUBITS` qubits, the widest gate qsim accepts; AmplitudeEncoding is excluded,
-# and validate_circuit rejects it, or a wider matrix, with a clear error.
+# at most `_MATRIX_QUBITS` qubits, the widest gate qsim accepts, and ControlledQubitUnitary as a
+# controlled one whose matrix acts on at most `_CONTROLLED_MATRIX_QUBITS` target qubits;
+# AmplitudeEncoding is excluded, and validate_circuit rejects it, or a wider matrix, with a
+# clear error.
 SUPPORTED = frozenset(
     {
         "RX",
@@ -113,9 +115,13 @@ SUPPORTED = frozenset(
         "MCZ",
         "MCX",
         "QubitUnitary",
+        "ControlledQubitUnitary",
     }
 )
 _MATRIX_QUBITS = 6  # qsim: "only up to 6-qubit gates are supported"
+# qsim: "Received control gate on 5 target qubits; only up to 4-qubit gates are supported".
+# The controls are not counted, so any number of them is accepted.
+_CONTROLLED_MATRIX_QUBITS = 4
 
 
 def _require_qsim() -> None:
@@ -220,6 +226,20 @@ def _apply_gate(cirq, ops, gate: Gate, qubits, weight_symbols, input_symbols):
         ops.append(cirq.X(q[-1]).controlled_by(*q[:-1]))
     elif name == "QubitUnitary":  # Cirq, like the IR, makes q[0] the most significant bit
         ops.append(cirq.MatrixGate(_data_to_array(gate.data[0])).on(*q))
+    elif name == "ControlledQubitUnitary":
+        # gate.qubits lists the controls, then the targets; the matrix size gives the split.
+        # The first target is the most significant bit of the matrix, as for QubitUnitary.
+        matrix = _data_to_array(gate.data[0])
+        n_ctrl = len(q) - int(round(math.log2(matrix.shape[0])))
+        values = gate.data[1] if len(gate.data) > 1 else None
+        ops.append(
+            cirq.MatrixGate(matrix)
+            .on(*q[n_ctrl:])
+            .controlled_by(
+                *q[:n_ctrl],
+                control_values=None if values is None else [int(v) for v in values],
+            )
+        )
     else:
         raise NotImplementedError(f"gate '{name}' not implemented in the qsim backend")
 
@@ -405,11 +425,13 @@ class QsimBackend:
         """What this backend supports.
 
         It runs the subset of gates that can be translated to Cirq, with a
-        `QubitUnitary` on at most 6 qubits, the widest gate qsim accepts, returns exact
-        expectation values only, does not evaluate a batch in one call, and has no
-        limit on the number of qubits. A circuit that uses a gate outside this
-        subset is rejected before compilation, with a message that names the
-        gate. See [`Capabilities`][eigenkit.core.provider.Capabilities].
+        `QubitUnitary` on at most 6 qubits, the widest gate qsim accepts, and a
+        `ControlledQubitUnitary` whose matrix acts on at most 4 target qubits. It
+        returns exact expectation values only, does not evaluate a batch in one
+        call, and has no limit on the number of qubits. A circuit that uses a gate
+        outside this subset, or a wider matrix, is rejected before compilation, with
+        a message that names the gate. See
+        [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         return Capabilities(
             supported_gates=SUPPORTED,
@@ -417,6 +439,7 @@ class QsimBackend:
             supports_shots=False,
             max_qubits=None,
             max_matrix_qubits=_MATRIX_QUBITS,
+            max_controlled_matrix_qubits=_CONTROLLED_MATRIX_QUBITS,
         )
 
     def compile(self, circuit, observables: Sequence[Observable]) -> QsimCompiled:

@@ -408,12 +408,15 @@ path of CUDA Quantum. The parity tests check qsim at `1e-4`. What qsim gives is 
 over the NumPy reference simulator, and the residual should be reported together with
 any timing, not hidden.
 
-The full set of gates of the circuit algebra is supported, and `QubitUnitary` on up to
-6 qubits, the widest matrix qsim takes. A wider matrix, `AmplitudeEncoding` and
-`ControlledQubitUnitary` are rejected before the run. An `initial_state` is not supported, and passing one
-raises a `NotImplementedError`. The number of threads follows `OMP_NUM_THREADS`
-unless `QsimConfig(threads=...)` sets it, so qsim respects a benchmark setup that fixes
-the threads. Install it with `pip install eigenkit[qsim]`.
+The full set of gates of the circuit algebra is supported. `QubitUnitary` runs on up to
+6 qubits, the widest matrix qsim takes, and `ControlledQubitUnitary` on up to 4 target
+qubits, with any number of controls. Both run as dense Cirq matrix gates
+(`cirq.MatrixGate`), and the control values of the gate are kept, so a control can fire
+on `0`. A wider matrix and `AmplitudeEncoding` are rejected before the run. An
+`initial_state` is not supported, and passing one raises a `NotImplementedError`. The
+number of threads follows `OMP_NUM_THREADS` unless `QsimConfig(threads=...)` sets it, so
+qsim respects a benchmark setup that fixes the threads. Install it with
+`pip install eigenkit[qsim]`.
 
 ## Batched evaluation
 

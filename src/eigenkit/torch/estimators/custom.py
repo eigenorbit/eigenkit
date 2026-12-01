@@ -16,7 +16,7 @@ from sklearn.utils.validation import check_is_fitted
 from torch import nn
 
 from eigenkit.configs import Encoding, Reuploading
-from eigenkit.core.blocks import Block
+from eigenkit.core.blocks import Block, ExponentialEncoding, PauliEncoding
 from eigenkit.core.circuit import ObservableLike, ProviderSpec
 from eigenkit.qml import BaseQuantumClassifier, BaseQuantumRegressor
 from eigenkit.qml._registry import register_estimator
@@ -35,16 +35,17 @@ from ._training import (
 )
 
 
+_INPUT_BLOCKS = (Encoding, PauliEncoding, ExponentialEncoding, Reuploading)
+
+
 def _infer_q_in_features(blocks: list[Block]) -> int:
     """Derive the data input dim from the first input-consuming block."""
     for block in blocks:
-        if isinstance(block, Encoding):
-            return block.in_features
-        if isinstance(block, Reuploading):
+        if isinstance(block, _INPUT_BLOCKS):
             return block.in_features
     raise ValueError(
-        "Cannot infer in_features: blocks must contain at least one "
-        "Encoding or Reuploading block."
+        "Cannot infer in_features: blocks must contain at least one encoding "
+        "(AngleEncoding, PauliEncoding, ExponentialEncoding or Reuploading)."
     )
 
 
@@ -81,8 +82,9 @@ class CustomQuantumClassifier(ModelAccessMixin, BaseQuantumClassifier):
     data differs from the number of inputs that the circuit expects, an
     `nn.Linear` adapter is added in front automatically.
 
-    The number of inputs of the circuit is read from the first `Encoding` or
-    `Reuploading` block, so `blocks` must contain one. A circuit whose inputs
+    The number of inputs of the circuit is read from the first `AngleEncoding`,
+    `PauliEncoding`, `ExponentialEncoding` or `Reuploading` block, so `blocks`
+    must contain one. A circuit whose inputs
     enter through another block, such as the `UnaryLoader` of
     `eigenkit.orthogonal`, is not supported yet and raises a `ValueError` in
     `fit()`, even with `in_features` given.
@@ -93,7 +95,8 @@ class CustomQuantumClassifier(ModelAccessMixin, BaseQuantumClassifier):
             `Circuit(observables=...)`. Default: `None` (`Z` on every qubit).
         provider: The backend. Default: `"numpy"`.
         in_features: The number of features of the data. If None, it is inferred
-            from the first `Encoding` or `Reuploading` block.
+            from the first `AngleEncoding`, `PauliEncoding`, `ExponentialEncoding`
+            or `Reuploading` block.
         n_classes: The number of output classes. If None, it is inferred from the
             training labels.
         lr: The learning rate of the optimiser.
@@ -324,7 +327,7 @@ class CustomQuantumRegressor(ModelAccessMixin, BaseQuantumRegressor):
     circuit.
 
     As for the classifier, the number of inputs of the circuit is read from the
-    first `Encoding` or `Reuploading` block, so `blocks` must contain one; a
+    first encoding or `Reuploading` block, so `blocks` must contain one; a
     `UnaryLoader` is not supported yet and raises a `ValueError` in `fit()`.
 
     Args:
@@ -333,7 +336,8 @@ class CustomQuantumRegressor(ModelAccessMixin, BaseQuantumRegressor):
             `Circuit(observables=...)`.
         provider: The backend. Default: `"numpy"`.
         in_features: The number of features of the data. If None, it is inferred
-            from the first `Encoding` or `Reuploading` block.
+            from the first `AngleEncoding`, `PauliEncoding`, `ExponentialEncoding`
+            or `Reuploading` block.
         lr: The learning rate of the optimiser.
         optimizer: The name of the optimiser: `"adam"`, `"adamw"`, `"rmsprop"` or
             `"sgd"`.

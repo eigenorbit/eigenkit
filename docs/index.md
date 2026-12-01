@@ -133,7 +133,7 @@ instance.
   (EDA) reports, and multi-seed benchmarking tools for comparing quantum models
   against classical baselines.
 - **Backend support.** Execute circuits using the built-in NumPy simulator or
-  external providers, including PennyLane, Qiskit, Qiskit Aer (dense and MPS),
+  external providers, including PennyLane, Qiskit, Qiskit Aer (statevector, density matrix and MPS),
   Amazon Braket (local simulators, cloud simulators, and QPUs), Qiskit Runtime,
   IQM, NVIDIA CUDA-Q, TensorCircuit, Qulacs, and qsim. All backends use the same
   `provider=` interface. CUDA-Q and Qiskit Runtime require explicit

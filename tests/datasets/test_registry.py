@@ -149,6 +149,14 @@ class TestRegistry:
         "beijing_pm25",
         "sine_wave",
         "ar_process",
+        "narma10",
+        "mackey_glass",
+        "lorenz63",
+        "memory_task",
+        "santafe_laser",
+        "santafe_respiration",
+        "fourier_series",
+        "lih_ground_states",
     ]
 
     def test_registry_contains_expected_keys(self):

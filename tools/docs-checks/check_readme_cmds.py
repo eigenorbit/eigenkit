@@ -91,7 +91,7 @@ for cmd in RUN:
         ok = p.returncode == 0
         note = ""
     else:
-        ok = marker in (p.stdout + p.stderr)
+        ok = marker in " ".join((p.stdout + p.stderr).split())
         note = "   (exit not judged)"
     print("  %s exit=%-3d %s%s" % ("ok  " if ok else "FAIL", p.returncode, cmd, note))
     if not ok:

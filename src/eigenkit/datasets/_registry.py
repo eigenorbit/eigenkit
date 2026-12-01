@@ -44,6 +44,9 @@ class DatasetInfo(BaseModel):
             output.
         window_size (int, optional): The recommended size of the sliding window, for
             time-series datasets.
+        horizon (int, optional): The number of steps until the target of a row is
+            observed, for time-series datasets whose rows are consecutive steps of one
+            series. It is `None` when it does not apply.
         description (str): A short description of the dataset.
 
     Example:
@@ -76,6 +79,7 @@ class DatasetInfo(BaseModel):
     feature_names: Optional[list[str]] = None
     target_names: Optional[list[str]] = None
     window_size: Optional[int] = Field(default=None, gt=0)
+    horizon: Optional[int] = Field(default=None, gt=0)
     description: str
 
     def __init__(
@@ -96,6 +100,7 @@ class DatasetInfo(BaseModel):
         feature_names: Optional[list[str]] = None,
         target_names: Optional[list[str]] = None,
         window_size: Optional[int] = None,
+        horizon: Optional[int] = None,
     ):
         super().__init__(
             name=name,
@@ -111,6 +116,7 @@ class DatasetInfo(BaseModel):
             feature_names=feature_names,
             target_names=target_names,
             window_size=window_size,
+            horizon=horizon,
             description=description,
         )
 
@@ -310,6 +316,150 @@ REGISTRY: dict[str, DatasetInfo] = {
         description=(
             "Synthetic AR(1) autoregressive process — more realistic "
             "temporal dependency structure."
+        ),
+    ),
+    "narma10": DatasetInfo(
+        name="narma10",
+        source="synthetic",
+        synthetic_generator="narma10",
+        task="timeseries",
+        n_features=1,
+        window_size=10,
+        horizon=1,
+        description=(
+            "NARMA-10 series: a random input in [0, 0.2] (Fujii and Nakajima, "
+            "arXiv:1602.08159) and the output of a nonlinear autoregressive moving "
+            "average of order 10 that depends on its last ten inputs. Persistence "
+            "has an NRMSE of 1.07 ± 0.04 at 1,000 steps; generate_narma(input_range="
+            "(0, 0.5)) is the classic NARMA-10 of Atiya and Parlos, with 0.88 ± "
+            "0.06. A new series for each random_state. Source: Wringe et al., "
+            "arXiv:2405.06561, Eq. 5 and Table 2."
+        ),
+    ),
+    "mackey_glass": DatasetInfo(
+        name="mackey_glass",
+        source="synthetic",
+        synthetic_generator="mackey_glass",
+        task="timeseries",
+        n_features=1,
+        window_size=17,
+        horizon=84,
+        description=(
+            "Mackey-Glass series with a delay of 17, squashed with tanh(x - 1). "
+            "The target is the value 84 steps ahead. A new series for each "
+            "random_state, which draws the history. Source: Wringe et al., "
+            "arXiv:2405.06561, Eqs. 11 to 13."
+        ),
+    ),
+    "lorenz63": DatasetInfo(
+        name="lorenz63",
+        source="synthetic",
+        synthetic_generator="lorenz63",
+        task="timeseries",
+        n_features=3,
+        window_size=2,
+        horizon=1,
+        description=(
+            "Lorenz-63 trajectory sampled every 0.025 time units. Each row holds "
+            "the three coordinates and the target is the next state, so the "
+            "target has three columns. A new series for each random_state, which "
+            "draws its start on the attractor. Source: Gauthier et al., "
+            "arXiv:2106.07688, Eq. 7."
+        ),
+    ),
+    "memory_task": DatasetInfo(
+        name="memory_task",
+        source="synthetic",
+        synthetic_generator="memory_task",
+        task="timeseries",
+        n_features=1,
+        window_size=5,
+        horizon=1,
+        description=(
+            "White-noise input in [-1, 1] and the same input one step earlier. "
+            "A model that remembers its input fits it. Source: Wringe et al., "
+            "arXiv:2405.06561, Eqs. 21 and 22."
+        ),
+    ),
+    "santafe_laser": DatasetInfo(
+        name="santafe_laser",
+        source="url",
+        url="https://kit.eigenorbit.com/datasets/santafe_laser.csv",
+        sha256="8f90e1ea8ecde981219d4ce5ad9a1686cd101a542d9ada5223ab50126ee9dfc2",
+        task="timeseries",
+        n_features=1,
+        n_samples=10092,
+        feature_names=["laser"],
+        target_names=["next"],
+        window_size=10,
+        horizon=1,
+        description=(
+            "Santa Fe laser series: the intensity of a far-infrared NH3 laser, "
+            "10093 integer values from 0 to 255 (data set A of the Santa Fe time "
+            "series competition and its continuation). Each row holds a value and "
+            "the target is the next one. Used as a benchmark by Wringe et al., "
+            "arXiv:2405.06561, Sect. 5.7. Source: James McNames' data sets, "
+            "https://web.cecs.pdx.edu/mcnames/DataSets/index.html (SantaFeA.dat "
+            "and SantaFeA2.dat)."
+        ),
+    ),
+    "santafe_respiration": DatasetInfo(
+        name="santafe_respiration",
+        source="url",
+        url="https://kit.eigenorbit.com/datasets/santafe_respiration.csv",
+        sha256="2568cf3ca7144676adc6159c78ba652744cbc5f74a9710da0bd82ff49fc075ee",
+        task="timeseries",
+        n_features=1,
+        n_samples=33999,
+        feature_names=["chest_volume"],
+        target_names=["next"],
+        window_size=10,
+        horizon=1,
+        description=(
+            "Santa Fe respiration series: the chest volume of a patient with sleep "
+            "apnoea, sampled at 2 Hz, 34000 integer values in uncalibrated converter "
+            "units (data set B of the Santa Fe time series competition, the second "
+            "column of b1.txt followed by b2.txt). Each row holds a value and the "
+            "target is the next one. Source: Rigney et al., in Time Series Prediction, "
+            "Weigend and Gershenfeld (eds.), Addison-Wesley, 1993, 105-129; PhysioNet, "
+            "https://doi.org/10.13026/C20W2T. Licence: Open Data Commons Attribution "
+            "License v1.0, https://opendatacommons.org/licenses/by/1-0/."
+        ),
+    ),
+    "fourier_series": DatasetInfo(
+        name="fourier_series",
+        source="synthetic",
+        synthetic_generator="fourier_series",
+        task="regression",
+        n_features=1,
+        description=(
+            "Random Fourier series on [0, 2π) with 364 frequencies, the ones that "
+            "six copies of the exponential encoding represent. A new series for "
+            "each random_state. Source: Domingo et al., arXiv:2607.09445, Eq. 19; "
+            'their task is load_dataset("fourier_series", random_state=0, '
+            "split_random_state=42, test_size=0.3): coefficients from seed 0 and a "
+            "split from seed 42."
+        ),
+    ),
+    "lih_ground_states": DatasetInfo(
+        name="lih_ground_states",
+        source="url",
+        url="https://kit.eigenorbit.com/datasets/lih_ground_states.csv",
+        sha256="db039edbc259d37822e3fb84b42665c8f6c08c65ea3474dfeb7f2e76026575da",
+        task="regression",
+        n_features=256,
+        n_samples=300,
+        target_names=["delta_e1"],
+        description=(
+            "Ground states of the LiH molecule on 8 qubits for 300 bond lengths "
+            "R = 0.50 + 0.01 i atomic units, in rows ordered by R. The features "
+            "are the 256 real amplitudes of the state in eigenkit's qubit order "
+            "(qubit 0 is the most significant bit), so one row goes to "
+            "AmplitudeEncoding as it is. The target delta_e1 = E1 - E0 is the "
+            "gap between the first excited and the ground energy, in hartree. The "
+            "published test block is rows 60 to 149, with R from 1.10 to 1.99, "
+            "which makes the model extrapolate. Source: Domingo et al., "
+            "arXiv:2301.06814, Sect. IV A."
         ),
     ),
 }

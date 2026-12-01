@@ -14,7 +14,9 @@ from eigenkit.core.blocks import (
     BasicVariational,
     Block,
     CustomBlock,
+    ExponentialEncoding,
     Grover,
+    PauliEncoding,
     QubitUnitary,
     Reuploading,
     StrongVariational,
@@ -27,6 +29,7 @@ from eigenkit.core.blocks import (
     assemble,
 )
 from eigenkit.core.builder import CircuitBuilder
+from eigenkit.core.circuit import Circuit
 from eigenkit.core.ir import (
     Constant,
     Gate,
@@ -39,6 +42,8 @@ from eigenkit.core.ir import (
     _array_to_data,
     _data_to_array,
 )
+from eigenkit.core.observables import from_string
+from eigenkit.reservoir import fourier_energy
 
 
 # ---- protocol ----
@@ -93,6 +98,82 @@ class TestAngleEncoding:
     def test_rejects_negative_in_features(self):
         with pytest.raises(ValueError, match="in_features must be positive"):
             AngleEncoding(in_features=-1)
+
+
+# ---- PauliEncoding and ExponentialEncoding ----
+
+
+def test_the_copy_encodings_reject_what_the_docstring_says():
+    with pytest.raises(ValueError, match="in_features must be positive"):
+        PauliEncoding(in_features=0)
+    with pytest.raises(ValueError, match="copies must be positive"):
+        PauliEncoding(in_features=1, copies=0)
+    with pytest.raises(ValueError, match="scale must be finite"):
+        PauliEncoding(in_features=1, scale=float("inf"))
+
+
+class TestPauliEncoding:
+    def test_one_copy_gives_cosine_and_minus_sine(self):
+        x = np.linspace(-1.3, 1.9, 33)[:, None]
+        observables = [from_string(label) for label in ("X0", "Y0", "Z0")]
+        for scale in (1.0, math.pi, 0.7):
+            spec = assemble([PauliEncoding(in_features=1, copies=1, scale=scale)])
+            circuit = Circuit(spec, observables, provider="numpy")
+            expected = np.stack(
+                [np.cos(scale * x[:, 0]), -np.sin(scale * x[:, 0]), 0 * x[:, 0]],
+                axis=1,
+            )
+            np.testing.assert_allclose(
+                circuit(np.zeros(0), x), expected, atol=1e-12, rtol=0
+            )
+
+    def test_encoded_state_holds_the_whole_frequencies_up_to_the_copy_count(self):
+        energy = _frequency_energy(PauliEncoding(in_features=1, copies=6, scale=1.0))
+        assert np.all(energy[1:7] > 1e-6)
+        assert np.all(energy[7:] < 1e-9)
+
+
+class TestExponentialEncoding:
+    def test_layout_and_angles(self):
+        block = ExponentialEncoding(in_features=2, copies=2, scale=0.5)
+        fragment = block.build(n_qubits=4)
+        assert block.required_qubits() == 4
+        assert (fragment.n_inputs, fragment.n_weights) == (2, 0)
+        assert [(g.name, g.qubits) for g in fragment.gates] == [
+            ("H", (0,)),
+            ("RZ", (0,)),
+            ("H", (1,)),
+            ("RZ", (1,)),
+            ("H", (2,)),
+            ("RZ", (2,)),
+            ("H", (3,)),
+            ("RZ", (3,)),
+        ]
+        rotations = [g for g in fragment.gates if g.name == "RZ"]
+        assert [g.params[0] for g in rotations] == [
+            Scale(InputRef(0), -0.5),
+            Scale(InputRef(0), -1.5),
+            Scale(InputRef(1), -0.5),
+            Scale(InputRef(1), -1.5),
+        ]
+
+    def test_encoded_state_holds_every_whole_frequency_up_to_364(self):
+        energy = _frequency_energy(
+            ExponentialEncoding(in_features=1, copies=6, scale=1.0)
+        )
+        assert np.all(energy[1:365] > 1e-6)
+        assert np.all(energy[365:] < 1e-9)
+
+
+def _frequency_energy(block):
+    """Fourier energy of the density matrix of the encoded state on 1024 points."""
+    x = 2 * np.pi * np.arange(1024) / 1024
+    circuit = Circuit(assemble([block]), [from_string("Z0")], provider="numpy")
+    psi = circuit.statevector(np.zeros(0), x[:, None])
+    rho = psi[:, :, None] * psi[:, None, :].conj()
+    return fourier_energy(
+        np.concatenate([rho.real, rho.imag], axis=2).reshape(len(x), -1)
+    )
 
 
 # ---- BasicVariational ----
@@ -496,6 +577,10 @@ class TestQubitUnitary:
 
 
 class TestGrover:
+    def test_the_input_maps_of_the_oracle_are_kept(self):
+        oracle = assemble([AngleEncoding(1, "RY", angle="population")])
+        assert assemble([Grover(oracle)]).input_maps == ("population",)
+
     def _bell_oracle(self):
         qb = CircuitBuilder(n_qubits=2)
         qb.h(0).cnot(0, 1)
@@ -674,6 +759,7 @@ class TestAngleEncodingSerialize:
             "in_features": 3,
             "rotation": "RX",
             "scale": 2.0,
+            "angle": "linear",
         }
 
     def test_from_dict_roundtrip(self):

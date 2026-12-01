@@ -41,7 +41,7 @@ from eigenkit.core.blocks import _relocate_parameter, assemble
 from eigenkit.core.builder import CircuitBuilder
 from eigenkit.core.circuit import Circuit, ProviderSpec
 from eigenkit.core.ir import CircuitSpec, Observable, adjoint
-from eigenkit.core.provider import resolve_provider, validate_circuit
+from eigenkit.core.provider import resolve_provider, validate_circuit, without_barriers
 
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -104,6 +104,7 @@ def _inversion_spec(forward: CircuitSpec) -> CircuitSpec:
         n_weights=forward.n_weights,
         n_inputs=2 * n,
         gates=forward.gates + inverse_half,
+        input_maps=forward.input_maps * 2,
     )
 
 
@@ -400,7 +401,10 @@ class QuantumKernel:
         # yet: compiling against a QPU transpiles and warns about cost, and a
         # kernel that is only cloned by GridSearchCV should never pay for it.
         self._provider = resolve_provider(provider)
-        validate_circuit(self._kernel_spec, self._provider.capabilities)
+        validate_circuit(
+            without_barriers(self._kernel_spec, self._provider.capabilities),
+            self._provider.capabilities,
+        )
 
         self._inversion: Circuit | None = None
         self._forward: Circuit | None = None

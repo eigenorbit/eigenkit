@@ -134,7 +134,7 @@ def stubbed(ir, fake_backend):
 class TestSubmitMethods:
     def test_submit_methods_lists_async_methods(self):
         assert QiskitRuntimeCompiled.submit_methods == frozenset(
-            {"run", "sample", "probabilities"}
+            {"run", "sample", "probabilities", "records"}
         )
 
     def test_zero_state_probability_is_not_offered(self):
@@ -427,7 +427,8 @@ class TestBackendResolution:
         monkeypatch.setattr(qiskit_ibm_runtime, "QiskitRuntimeService", refuse)
         monkeypatch.setenv("QISKIT_IBM_TOKEN", "must-not-be-read")
         compiled = _compile(ir, fake_backend)
-        for method in sorted(QiskitRuntimeCompiled.submit_methods):
+        # "records" is for circuits with Measure gates, which this one has not.
+        for method in sorted(QiskitRuntimeCompiled.submit_methods - {"records"}):
             compiled.submit(weights, inputs, method=method).result()
         compiled._backend = MagicMock(name="IBMBackend")
         compiled.attach("d1abc2xyz", method="sample")

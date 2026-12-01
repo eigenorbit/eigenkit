@@ -7,9 +7,12 @@ The entry points are:
 
 - `Circuit` creates a circuit that can be run.
 - `CircuitBuilder` builds a circuit one gate at a time.
-- `AngleEncoding`, `BasicVariational`, `StrongVariational`, `Reuploading`,
-  `CustomBlock` and `assemble` combine blocks into a circuit.
+- `AngleEncoding`, `PauliEncoding`, `ExponentialEncoding`, `BasicVariational`,
+  `StrongVariational`, `Reuploading`, `CustomBlock` and `assemble` combine blocks
+  into a circuit. `KrausChannel` puts a quantum channel at a chosen place.
 - `X`, `Y`, `Z`, `all_z`, `from_string` and `Observable` build observables.
+- `Noise` describes the gate noise that the NumPy, Qiskit Aer and Braket
+  simulators add.
 - `PennyLaneConfig`, `QiskitConfig` and the other configurations hold the
   settings of each backend.
 - `register` gives a configuration a name, so that it can be used again.
@@ -28,7 +31,10 @@ from .blocks import (
     AngleEncoding,
     BasicVariational,
     CustomBlock,
+    ExponentialEncoding,
     Grover,
+    KrausChannel,
+    PauliEncoding,
     QubitUnitary,
     Reuploading,
     StrongVariational,
@@ -37,6 +43,7 @@ from .blocks import (
 from .builder import CircuitBuilder
 from .circuit import Circuit
 from .ir import CircuitSpec, Observable, adjoint
+from .noise import Noise
 from .observables import X, Y, Z, all_z, from_string
 from .provider import (
     CostWarning,
@@ -56,8 +63,11 @@ __all__ = [
     "CircuitBuilder",
     "AmplitudeEncoding",
     "AngleEncoding",
+    "PauliEncoding",
+    "ExponentialEncoding",
     "BasicVariational",
     "Grover",
+    "KrausChannel",
     "QubitUnitary",
     "S0",
     "StrongVariational",
@@ -71,6 +81,8 @@ __all__ = [
     "all_z",
     "from_string",
     "Observable",
+    # noise
+    "Noise",
     # circuit data + transforms
     "CircuitSpec",
     "adjoint",

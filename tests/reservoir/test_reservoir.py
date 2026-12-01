@@ -1,6 +1,6 @@
 """Tests for the quantum reservoir module: driver dispatch (parallel vs
-sequential), the three policies, feature extractors (validated against the
-trusted circuit forward path), and the ridge readout."""
+sequential), the policies, feature extractors (validated against the trusted
+circuit forward path), and the ridge readout."""
 
 from __future__ import annotations
 
@@ -14,13 +14,18 @@ from eigenkit.reservoir import (
     Carry,
     LeakyCarry,
     LinearReadout,
+    Rolling,
     Stateless,
     amplitude_features,
     expectation_features,
+    measure_reservoir,
     pauli_z_features,
     probability_features,
     run_reservoir,
 )
+
+
+CARRIED = Rolling(input_reset=False)  # the statevector carried from step to step
 
 
 @pytest.fixture
@@ -147,11 +152,12 @@ class TestStatelessPolicy:
 # ---- driver: sequential carry path ----
 
 
+@pytest.mark.filterwarnings("ignore:LeakyCarry:FutureWarning")
 class TestCarryPolicies:
     def test_carry_matches_manual_chain(self, reservoir_2q, rng):
         circuit, weights = reservoir_2q
         seq = rng.standard_normal((3, 6, 2))
-        states = run_reservoir(circuit, Carry(), seq, weights)
+        states = run_reservoir(circuit, CARRIED, seq, weights)
         assert states.shape == (3, 6, 4)
 
         prev = None
@@ -164,7 +170,7 @@ class TestCarryPolicies:
     def test_leaky_alpha_one_equals_carry(self, reservoir_2q, rng):
         circuit, weights = reservoir_2q
         seq = rng.standard_normal((2, 5, 2))
-        carried = run_reservoir(circuit, Carry(), seq, weights)
+        carried = run_reservoir(circuit, CARRIED, seq, weights)
         leaky = run_reservoir(circuit, LeakyCarry(alpha=1.0), seq, weights)
         assert np.allclose(carried, leaky, atol=1e-12)
 
@@ -178,13 +184,43 @@ class TestCarryPolicies:
     def test_leaky_differs_from_carry(self, reservoir_2q, rng):
         circuit, weights = reservoir_2q
         seq = rng.standard_normal((2, 5, 2))
-        carried = run_reservoir(circuit, Carry(), seq, weights)
+        carried = run_reservoir(circuit, CARRIED, seq, weights)
         leaky = run_reservoir(circuit, LeakyCarry(alpha=0.3), seq, weights)
         assert not np.allclose(carried, leaky, atol=1e-3)
 
     def test_rejects_bad_alpha(self):
         with pytest.raises(ValueError, match="alpha"):
             LeakyCarry(alpha=1.5)
+
+
+class TestDeprecatedPolicies:
+    def test_carry_warns_and_runs_as_rolling_without_reset(self, reservoir_2q, rng):
+        circuit, weights = reservoir_2q
+        seq = rng.standard_normal((2, 5, 2))
+        with pytest.warns(
+            FutureWarning,
+            match=r"Carry is deprecated.*Rolling\(window=None, input_reset=False\)",
+        ) as caught:
+            policy = Carry()
+        assert [w.filename for w in caught] == [__file__]  # not the dataclass __init__
+        np.testing.assert_array_equal(
+            measure_reservoir(circuit, policy, seq, weights)[0],
+            measure_reservoir(circuit, CARRIED, seq, weights)[0],
+        )
+        np.testing.assert_array_equal(
+            run_reservoir(circuit, policy, seq, weights),
+            run_reservoir(circuit, CARRIED, seq, weights),
+        )
+
+    def test_leaky_carry_warns_that_it_is_not_physical(self):
+        message = (
+            r"LeakyCarry \(state_policy='leaky' and leak in the estimators\) is "
+            r"deprecated.*not a physical operation.*global phase.*Rolling with "
+            r"input_reset=True.*Noise\(amplitude_damping=\.\.\.\)"
+        )
+        with pytest.warns(FutureWarning, match=message) as caught:
+            LeakyCarry(alpha=0.5)
+        assert [w.filename for w in caught] == [__file__]
 
 
 # ---- ridge readout ----
@@ -218,7 +254,7 @@ class TestLinearReadout:
 def test_end_to_end_reservoir_pipeline(reservoir_2q, rng):
     circuit, weights = reservoir_2q
     seq = rng.standard_normal((4, 8, 2))
-    states = run_reservoir(circuit, Carry(), seq, weights)
+    states = run_reservoir(circuit, CARRIED, seq, weights)
     feats = pauli_z_features(states)  # (4, 8, 2)
     B, T, n = feats.shape
     targets = seq[:, :, 0].reshape(B * T)  # toy: regress the first input channel

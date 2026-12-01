@@ -11,7 +11,12 @@ from ._synthetic import (
     generate_ad_hoc,
     generate_checkerboard,
     generate_circles,
+    generate_fourier_series,
+    generate_lorenz63,
+    generate_mackey_glass,
+    generate_memory_task,
     generate_moons,
+    generate_narma,
     generate_regression,
     generate_timeseries,
 )
@@ -37,6 +42,11 @@ __all__ = [
     "generate_ad_hoc",
     "generate_regression",
     "generate_timeseries",
+    "generate_narma",
+    "generate_mackey_glass",
+    "generate_lorenz63",
+    "generate_memory_task",
+    "generate_fourier_series",
     "DatasetReport",
     # theme-aware plotting, shared by the EDA report, the benchmark curves
     # and the worked examples
@@ -55,6 +65,7 @@ def load_dataset(
     test_size: float = 0.2,
     validation_size: float = 0.0,
     random_state: int | None = 42,
+    split_random_state: int | None = None,
     cache_dir: str | None = None,
 ) -> dict:
     r"""Load a dataset by name.
@@ -66,8 +77,14 @@ def load_dataset(
         test_size: The fraction of the samples used for the test set.
         validation_size: The fraction of the samples used for the validation set.
             With `0`, the default, there is no validation set.
-        random_state: The random seed of the split, and of the generator for the
-            synthetic datasets.
+        random_state: The random seed of the generator for the synthetic datasets,
+            and of the split unless `split_random_state` is set.
+        split_random_state: The random seed of the train, validation and test split.
+            With `None`, the default, the split uses `random_state`. For example,
+            `load_dataset("fourier_series", random_state=0, split_random_state=42,
+            test_size=0.3)` draws the coefficients with seed 0 and splits with
+            seed 42. The time-series datasets are split in time order, without a
+            seed.
         cache_dir: A cache directory for the downloaded datasets, in place of the
             default one.
 
@@ -102,6 +119,7 @@ def load_dataset(
     if split and test_size + validation_size >= 1:
         raise ValueError("test_size + validation_size must be < 1.")
     holdout_size = test_size + validation_size if split else test_size
+    split_seed = random_state if split_random_state is None else split_random_state
 
     if info.source == "sklearn":
         from ._loaders import load_sklearn_dataset
@@ -109,7 +127,7 @@ def load_dataset(
         result = load_sklearn_dataset(
             info.sklearn_loader,
             test_size=holdout_size,
-            random_state=random_state,
+            random_state=split_seed,
             split=split,
             task=info.task,
         )
@@ -139,7 +157,7 @@ def load_dataset(
                     X,
                     y,
                     test_size=holdout_size,
-                    random_state=random_state,
+                    random_state=split_seed,
                     stratify=stratify,
                 )
                 result = {
@@ -176,7 +194,7 @@ def load_dataset(
         result = load_url_dataset(
             filepath,
             test_size=holdout_size,
-            random_state=random_state,
+            random_state=split_seed,
             split=split,
             task=info.task,
         )
@@ -185,7 +203,7 @@ def load_dataset(
         raise ValueError(f"Unknown dataset source: {info.source!r}")
 
     if split and validation_size:
-        _add_validation_split(result, info, test_size, validation_size, random_state)
+        _add_validation_split(result, info, test_size, validation_size, split_seed)
 
     result["metadata"] = info
     return result

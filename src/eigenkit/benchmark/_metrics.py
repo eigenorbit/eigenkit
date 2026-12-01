@@ -44,6 +44,30 @@ def _roc_auc(y_true, y_pred, y_prob):
     return roc_auc_score(y_true, y_prob, multi_class="ovr")
 
 
+def nrmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+    """Root mean squared error over the standard deviation of the target.
+
+    This is the normalised error (Wringe et al., arXiv:2405.06561, Eq. 26). With
+    several outputs, it is the root of the summed squared errors over the summed
+    variances of the targets.
+
+    Args:
+        y_true: The targets, of shape `(n_samples,)` or `(n_samples, n_outputs)`.
+        y_pred: The predictions, of the same size, read in the shape of `y_true`.
+
+    Returns:
+        The error, which is `1.0` for a model that predicts the mean of each target.
+
+    Raises:
+        ValueError: If `y_pred` and `y_true` differ in size.
+    """
+    y_true = np.asarray(y_true, dtype=np.float64)
+    y_pred = np.asarray(y_pred, dtype=np.float64).reshape(y_true.shape)
+    return float(
+        np.sqrt(np.mean((y_true - y_pred) ** 2) / np.mean(np.var(y_true, axis=0)))
+    )
+
+
 CLASSIFICATION_METRICS = {
     "accuracy": lambda y_true, y_pred, y_prob: accuracy_score(y_true, y_pred),
     "f1": lambda y_true, y_pred, y_prob: f1_score(y_true, y_pred, average="weighted"),
@@ -61,10 +85,34 @@ REGRESSION_METRICS = {
     "mae": lambda y_true, y_pred, y_prob: mean_absolute_error(y_true, y_pred),
     "rmse": lambda y_true, y_pred, y_prob: _rmse(y_true, y_pred),
     "mse": lambda y_true, y_pred, y_prob: mean_squared_error(y_true, y_pred),
+    "nrmse": lambda y_true, y_pred, y_prob: nrmse(y_true, y_pred),
 }
 
 DEFAULT_CLASSIFICATION_METRICS = ["accuracy", "f1", "fit_time", "predict_time"]
 DEFAULT_REGRESSION_METRICS = ["r2", "mae", "mse", "fit_time", "predict_time"]
+DEFAULT_TIMESERIES_METRICS = [
+    "nrmse",
+    "mae",
+    "fit_time",
+    "predict_time",
+    "tuning_time",
+    "circuits_per_prediction",
+    "shots_per_prediction",
+]
+
+# Values that only the time-series runner records.
+TIMESERIES_METRICS: frozenset[str] = frozenset(
+    {
+        "tuning_time",
+        "circuits_per_prediction",
+        "shots_per_prediction",
+        "nrmse_closed_loop",
+    }
+)
+# Values that the runners measure themselves: `compute_metrics` has no formula for them.
+RUNNER_METRICS: frozenset[str] = (
+    frozenset({"fit_time", "predict_time"}) | TIMESERIES_METRICS
+)
 
 
 MetricDirection = Literal["higher", "lower"]
@@ -80,13 +128,18 @@ BUILTIN_METRIC_DIRECTIONS: dict[str, MetricDirection] = {
     "mae": "lower",
     "rmse": "lower",
     "mse": "lower",
+    "nrmse": "lower",
+    "nrmse_closed_loop": "lower",
     "fit_time": "lower",
     "predict_time": "lower",
+    "tuning_time": "lower",
+    "circuits_per_prediction": "lower",
+    "shots_per_prediction": "lower",
     "loss": "lower",
     "mape": "lower",
 }
 KNOWN_METRICS: frozenset[str] = frozenset(
-    set(CLASSIFICATION_METRICS) | set(REGRESSION_METRICS) | {"fit_time", "predict_time"}
+    set(CLASSIFICATION_METRICS) | set(REGRESSION_METRICS) | RUNNER_METRICS
 )
 
 
@@ -130,6 +183,49 @@ def custom_metric(
         name if name is not None else getattr(fn, "__name__", type(fn).__name__)
     )
     return CustomMetric(fn=fn, direction=direction, name=metric_name_value)
+
+
+def direction_accuracy(threshold: float = 0.0) -> CustomMetric:
+    """Return the metric of the share of rows whose predicted move (up, down or flat)
+    has the direction of the true move, both measured from the previous target, which
+    is the last observed value for one-step targets (Domingo, arXiv:2310.07455,
+    Sect. 3.1.5).
+
+    Args:
+        threshold: The smallest change that counts as a move, in the units of the
+            target, at least 0. Default: `0.0`.
+
+    Returns:
+        A metric for `compare(metrics=[...])`, named `"direction_accuracy"`; higher
+            is better.
+
+    Raises:
+        ValueError: If `threshold` is negative.
+
+    Example:
+        ```python
+        import numpy as np
+        from eigenkit.benchmark import direction_accuracy
+
+        metric = direction_accuracy(threshold=0.05)
+        print(metric.fn(np.array([1.0, 1.2, 1.2]), np.array([1.0, 1.3, 1.1])))  # 0.5
+        ```
+    """
+    if threshold < 0:
+        raise ValueError(f"threshold must not be negative, got {threshold}")
+
+    def label(move: np.ndarray) -> np.ndarray:
+        return np.where(move > threshold, 1, np.where(move < -threshold, -1, 0))
+
+    def fn(y_true: np.ndarray, y_pred: np.ndarray) -> float:
+        y_true = np.asarray(y_true, dtype=np.float64)
+        y_pred = np.asarray(y_pred, dtype=np.float64).reshape(y_true.shape)
+        previous = y_true[:-1]
+        return float(
+            np.mean(label(y_true[1:] - previous) == label(y_pred[1:] - previous))
+        )
+
+    return custom_metric(fn, direction="higher", name="direction_accuracy")
 
 
 def metric_name(metric: Metric) -> str:
@@ -226,8 +322,9 @@ def compute_metrics(
         y_prob: Predicted probabilities (classification only). May be ``None``.
         metric_names: Metrics to compute. Strings are resolved from the built-in
             registries; custom metrics are called as ``fn(y_true, y_pred)``.
-            Time metrics (``"fit_time"``, ``"predict_time"``) are ignored here
-            because timing is populated by the runner.
+            The time metrics and the other values that the runner measures
+            (``"tuning_time"``, ``"circuits_per_prediction"``, ...) are ignored
+            here.
         task: ``"classification"`` or ``"regression"``.
 
     Returns:
@@ -252,7 +349,7 @@ def compute_metrics(
             continue
 
         name = metric
-        if name in ("fit_time", "predict_time"):
+        if name in RUNNER_METRICS:
             continue
         fn = registry.get(name)
         if fn is None:

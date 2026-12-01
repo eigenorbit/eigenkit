@@ -397,11 +397,60 @@ class CircuitBuilder:
                 self.rx(-math.pi / 2, qubit)
         return self
 
+    def channel(self, kraus: Sequence, *qubits: int) -> "CircuitBuilder":
+        r"""Add a quantum channel, given by its Kraus operators, on `qubits`.
+
+        The channel maps the density matrix as \(\rho \to \sum_i K_i \rho K_i^\dagger\),
+        once, at this place in the circuit. A circuit with a channel needs a
+        density-matrix simulator: `provider="numpy"`,
+        `QiskitAerConfig(method="density_matrix")` (or the statevector method with
+        `shots`), `PennyLaneConfig(device_name="default.mixed")` or
+        `BraketConfig(local_backend="braket_dm")`, which runs channels on at most two
+        qubits. The module
+        [`eigenkit.core.channels`][eigenkit.core.channels] has the Kraus operators of
+        amplitude damping, phase damping and depolarizing noise.
+
+        Args:
+            kraus: The Kraus operators, each a \(2^k \times 2^k\) matrix for \(k\) =
+                `len(qubits)`, in the order of `qubits` (the first qubit is the most
+                significant bit). Their \(\sum_i K_i^\dagger K_i\) must be the identity
+                to within \(10^{-10}\).
+            *qubits: The distinct qubits that the channel acts on.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If no qubit is given, the qubits repeat or are out of range,
+                or the operators have the wrong shape or are not trace preserving.
+
+        Example:
+            ```python
+            from eigenkit.core.channels import amplitude_damping
+
+            qc = CircuitBuilder(2)
+            qc.h(0).cnot(0, 1)
+            qc.channel(amplitude_damping(0.1), 1)
+            ```
+        """
+        from .channels import (
+            _validate_kraus,  # local import: the builder stays numpy-free
+        )
+
+        if not qubits:
+            raise ValueError("channel needs at least one qubit")
+        if len(set(qubits)) != len(qubits):
+            raise ValueError(f"channel qubits must be distinct, got {qubits}")
+        data = _validate_kraus(kraus, len(qubits), "channel")
+        self._append("Channel", tuple(qubits), (), data)
+        return self
+
     def _append(
         self,
         name: GateName,
         qubits: tuple[int, ...],
         params: tuple[Parameter, ...],
+        data: tuple = (),
     ) -> None:
         for qubit in qubits:
             if not 0 <= qubit < self._n_qubits:
@@ -409,7 +458,7 @@ class CircuitBuilder:
                     f"gate {name}{qubits} uses qubit {qubit}, which is out of "
                     f"range for a {self._n_qubits}-qubit circuit"
                 )
-        self._gates.append(Gate(name=name, qubits=qubits, params=params))
+        self._gates.append(Gate(name=name, qubits=qubits, params=params, data=data))
 
     # ---- introspection ----
 

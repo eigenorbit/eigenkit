@@ -2,7 +2,8 @@
 
 The reservoir reads the statevector itself rather than an expectation value,
 so it is the consumer most exposed to a backend that is only correct up to a
-phase. Both readouts are covered, and both state policies: `leaky` mixes the
+phase. Both readouts are covered, and both policies that carry a statevector:
+`"rolling"` without input reset, and the deprecated `"leaky"`, which mixes the
 evolved state with a reset one, which converts a global phase into a relative
 one and moves even the default `<Z>` features.
 """
@@ -17,6 +18,10 @@ from eigenkit.qml.qrc import QuantumReservoirRegressor
 
 
 BACKENDS = {"pennylane": "pennylane", "qiskit": "qiskit", "qulacs": "qulacs"}
+POLICIES = {
+    "rolling": dict(input_reset=False),
+    "leaky": dict(state_policy="leaky", leak=0.5),
+}
 
 
 def _data():
@@ -30,9 +35,10 @@ def _blocks():
     return [AngleEncoding(in_features=2), BasicVariational(depth=1, rotation="RZ")]
 
 
+@pytest.mark.filterwarnings("ignore:LeakyCarry:FutureWarning")
 @pytest.mark.parametrize("provider,module", sorted(BACKENDS.items()))
 @pytest.mark.parametrize("features", ["z", "amplitudes"])
-@pytest.mark.parametrize("policy", ["carry", "leaky"])
+@pytest.mark.parametrize("policy", POLICIES)
 def test_predictions_match_the_numpy_reference(provider, module, features, policy):
     pytest.importorskip(module)
     X, y = _data()
@@ -40,12 +46,11 @@ def test_predictions_match_the_numpy_reference(provider, module, features, polic
     def fit(backend):
         return QuantumReservoirRegressor(
             blocks=_blocks(),
-            state_policy=policy,
             features=features,
             provider=backend,
             random_state=0,
             washout=1,
-            leak=0.5,
+            **POLICIES[policy],
         ).fit(X, y)
 
     try:

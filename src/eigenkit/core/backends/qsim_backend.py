@@ -80,6 +80,7 @@ from ..ir import (
     Scale,
     Sum,
     WeightRef,
+    _data_to_array,
 )
 from ..provider import Capabilities, CompiledCircuit, batch_call
 
@@ -91,8 +92,9 @@ if sys.platform == "darwin":
     os.environ.setdefault("KMP_DUPLICATE_LIB_OK", "TRUE")
 
 
-# Gate set qsim/Cirq supports through this adapter. Data gates (AmplitudeEncoding / QubitUnitary)
-# are intentionally excluded — validate_circuit rejects them with a clear error.
+# Gate set qsim/Cirq supports through this adapter. QubitUnitary runs as a `cirq.MatrixGate` on
+# at most `_MATRIX_QUBITS` qubits, the widest gate qsim accepts; AmplitudeEncoding is excluded,
+# and validate_circuit rejects it, or a wider matrix, with a clear error.
 SUPPORTED = frozenset(
     {
         "RX",
@@ -110,8 +112,10 @@ SUPPORTED = frozenset(
         "CPHASE",
         "MCZ",
         "MCX",
+        "QubitUnitary",
     }
 )
+_MATRIX_QUBITS = 6  # qsim: "only up to 6-qubit gates are supported"
 
 
 def _require_qsim() -> None:
@@ -214,6 +218,8 @@ def _apply_gate(cirq, ops, gate: Gate, qubits, weight_symbols, input_symbols):
         ops.append(cirq.Z(q[-1]).controlled_by(*q[:-1]))
     elif name == "MCX":
         ops.append(cirq.X(q[-1]).controlled_by(*q[:-1]))
+    elif name == "QubitUnitary":  # Cirq, like the IR, makes q[0] the most significant bit
+        ops.append(cirq.MatrixGate(_data_to_array(gate.data[0])).on(*q))
     else:
         raise NotImplementedError(f"gate '{name}' not implemented in the qsim backend")
 
@@ -398,7 +404,8 @@ class QsimBackend:
     def capabilities(self) -> Capabilities:
         """What this backend supports.
 
-        It runs the subset of gates that can be translated to Cirq, returns exact
+        It runs the subset of gates that can be translated to Cirq, with a
+        `QubitUnitary` on at most 6 qubits, the widest gate qsim accepts, returns exact
         expectation values only, does not evaluate a batch in one call, and has no
         limit on the number of qubits. A circuit that uses a gate outside this
         subset is rejected before compilation, with a message that names the
@@ -409,6 +416,7 @@ class QsimBackend:
             supports_batching=False,
             supports_shots=False,
             max_qubits=None,
+            max_matrix_qubits=_MATRIX_QUBITS,
         )
 
     def compile(self, circuit, observables: Sequence[Observable]) -> QsimCompiled:

@@ -223,6 +223,7 @@ dev = [
     "ruff>=0.16.10",
     "import-linter>=2.0",
     "mkdocs-llmstxt>=0.5",
+    "pytest-timeout>=2.3",
 ]
 
 [tool.uv.sources]
@@ -298,6 +299,7 @@ source_modules = [
     "eigenkit.core.blocks",
     "eigenkit.core.builder",
     "eigenkit.core.observables",
+    "eigenkit.core.noise",
     "eigenkit.core.draw",
     "eigenkit.core.draw_mpl",
     "eigenkit.core.variational",
@@ -315,7 +317,18 @@ forbidden_modules = ["torch", "pennylane", "qiskit", "braket", "sklearn", "qulac
 # eigenkit.orthogonal.torch is the torch ring of the orthogonal package, loaded
 # lazily by its __getattr__; the framework-free modules of that package are pinned
 # by their own contract below, which ignores nothing.
-ignore_imports = ["eigenkit.orthogonal.torch.** -> torch"]
+ignore_imports = [
+    "eigenkit.orthogonal.torch.** -> torch",
+    # Runtime-only edges, never hit at import: device_click_rates compiles to a
+    # Qiskit device and runs Aer, and imports them inside the function.
+    "eigenkit.reservoir._device_prediction -> qiskit",
+    "eigenkit.reservoir._device_prediction -> qiskit_aer",
+    "eigenkit.reservoir._device_prediction -> eigenkit.core.backends.qiskit_aer_backend",
+    "eigenkit.reservoir._device_prediction -> eigenkit.core.backends.qiskit_backend",
+    # Runtime-only: a device run saves and loads its compiled circuits with
+    # qiskit.qpy, imported inside the functions.
+    "eigenkit.reservoir._device_run -> qiskit",
+]
 
 # The qml tier (kernels, SVMs, the sklearn estimator base) may use scikit-learn,
 # but must not require torch or a specific backend SDK at import: the kernels run
@@ -337,6 +350,15 @@ forbidden_modules = ["torch", "pennylane", "qiskit", "braket", "qulacs", "eigenk
 # functions only when a bundle carries torch state.
 ignore_imports = [
     "eigenkit.qml._serialization -> torch",
+    # Runtime-only edges, never hit at import: device_click_rates compiles to a
+    # Qiskit device and runs Aer, and imports them inside the function.
+    "eigenkit.reservoir._device_prediction -> qiskit",
+    "eigenkit.reservoir._device_prediction -> qiskit_aer",
+    "eigenkit.reservoir._device_prediction -> eigenkit.core.backends.qiskit_aer_backend",
+    "eigenkit.reservoir._device_prediction -> eigenkit.core.backends.qiskit_backend",
+    # Runtime-only: a device run saves and loads its compiled circuits with
+    # qiskit.qpy, imported inside the functions.
+    "eigenkit.reservoir._device_run -> qiskit",
 ]
 
 # The torch tier (the layers and the hybrid estimators) runs on the numpy

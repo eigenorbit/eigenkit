@@ -23,6 +23,7 @@ from eigenkit.core.blocks import (  # noqa: E402
     assemble,
 )
 from eigenkit.core.circuit import Circuit  # noqa: E402
+from eigenkit.core.noise import Noise  # noqa: E402
 from eigenkit.core.observables import Z, all_z, from_string  # noqa: E402
 
 
@@ -95,6 +96,22 @@ class TestCapabilities:
         assert "CNOT" in caps.supported_gates
         assert caps.supports_shots is True
         assert caps.max_qubits is None
+
+    @pytest.mark.parametrize(
+        ("device", "qubits"),
+        [("sv1", 34), ("dm1", 17), ("tn1", None)],
+    )
+    def test_managed_simulators_declare_their_qubit_limit(self, device, qubits):
+        arn = f"arn:aws:braket:::device/quantum-simulator/amazon/{device}"
+        caps = BraketBackend(BraketConfig(device_arn=arn)).capabilities
+        assert caps.max_qubits == qubits
+
+    def test_a_circuit_wider_than_sv1_is_refused_before_any_task(self):
+        arn = "arn:aws:braket:::device/quantum-simulator/amazon/sv1"
+        config = BraketConfig(device_arn=arn, s3_bucket="unused")
+        with pytest.raises(ValueError, match="needs 35 qubits; provider supports 34"):
+            circuit = Circuit(assemble([AngleEncoding(35)]), all_z(35), config, "numpy")
+            circuit(np.zeros(0), np.zeros(35))
 
 
 class TestCompile:
@@ -247,3 +264,106 @@ def test_shots_measure_non_commuting_observables_in_separate_tasks():
     np.testing.assert_allclose(circuit([]), expected, atol=0.05)
     with pytest.raises(ValueError, match="one per group"):
         circuit.compiled.submit(np.empty(0), np.empty(0))
+
+
+class TestNoiseConfiguration:
+    def test_noise_needs_the_density_matrix_simulator_or_a_device(self):
+        noise = Noise(amplitude_damping=0.1)
+        with pytest.raises(ValueError, match="'braket_dm' or the DM1 device"):
+            BraketConfig(noise=noise)
+        BraketConfig(
+            device_arn="arn:aws:braket:::device/quantum-simulator/amazon/dm1",
+            noise=noise,
+        )
+
+    def test_a_handle_cannot_read_the_noisy_rotations_of_run(self):
+        # One group, which one sample task could measure, and a Z term too.
+        config = BraketConfig(
+            local_backend="braket_dm", shots=100, noise=Noise(depolarizing=0.1)
+        )
+        from eigenkit import CircuitBuilder
+
+        circuit = Circuit(CircuitBuilder(n_qubits=1).h(0).build(), [Z(0)], config)
+        with pytest.raises(ValueError, match="basis rotations that carry the noise"):
+            circuit.compiled.submit(np.empty(0), np.empty(0))
+
+    def test_a_number_is_not_a_noise(self):
+        with pytest.raises(TypeError, match="Noise"):
+            BraketConfig(local_backend="braket_dm", noise=1e-3)
+
+    def test_a_mapping_becomes_a_noise_so_that_a_saved_model_loads(self):
+        config = BraketConfig(
+            local_backend="braket_dm", noise={"depolarizing": [0.1, 0.2]}
+        )
+        assert config.noise == Noise(depolarizing=(0.1, 0.2))
+
+
+class TestNoiseDevices:
+    @pytest.mark.parametrize(
+        "arn",
+        [
+            "arn:aws:braket:::device/quantum-simulator/amazon/sv1",
+            "arn:aws:braket:::device/quantum-simulator/amazon/tn1",
+            "arn:aws:braket:us-east-1::device/qpu/ionq/Aria-1",
+        ],
+    )
+    def test_a_device_without_noise_is_refused_when_the_config_is_built(self, arn):
+        with pytest.raises(ValueError, match="dm1"):
+            BraketConfig(device_arn=arn, noise=Noise(depolarizing=0.1))
+        BraketConfig(device_arn=arn)
+
+
+def _random_state_and_cnot_noise(kind, p):
+    """The exact noisy state of `CNOT` on a random pair, from `Noise.kraus` by hand."""
+    noise = Noise(**{kind[0]: (0.0, p)}, convention=kind[1])
+    rng = np.random.default_rng(3)
+    q, _ = np.linalg.qr(rng.standard_normal((4, 4)) + 1j * rng.standard_normal((4, 4)))
+    cnot = np.eye(4)[[0, 1, 3, 2]]
+    rho = cnot @ np.outer(q[:, 0], q[:, 0].conj()) @ cnot.T
+    for kraus in noise.kraus(2):
+        rho = sum(k @ rho @ k.conj().T for k in kraus)
+    return noise, q, rho
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        ("depolarizing", "aer"),
+        ("depolarizing", "kraus"),
+        ("phase_damping", "aer"),
+        ("phase_damping", "kraus"),
+    ],
+)
+def test_two_qubit_channels_on_the_density_matrix_simulator_match_kraus_by_hand(kind):
+    from eigenkit.core.ir import CircuitSpec, Gate, _array_to_data
+
+    noise, q, rho = _random_state_and_cnot_noise(kind, 0.3)
+    prepare = Gate("QubitUnitary", (0, 1), data=(_array_to_data(q),))
+    spec = CircuitSpec(
+        n_qubits=2,
+        n_weights=0,
+        n_inputs=0,
+        gates=(prepare, Gate("CNOT", (0, 1))),
+    )
+    pauli = {
+        "I": np.eye(2),
+        "X": np.array([[0, 1], [1, 0]]),
+        "Y": np.array([[0, -1j], [1j, 0]]),
+        "Z": np.diag([1, -1]),
+    }
+    texts = ["X0", "Y1", "Z0 Z1", "X0 X1", "Y0 Z1", "Z1"]
+    letters = {
+        "X0": "XI",
+        "Y1": "IY",
+        "Z0 Z1": "ZZ",
+        "X0 X1": "XX",
+        "Y0 Z1": "YZ",
+        "Z1": "IZ",
+    }
+    config = BraketConfig(local_backend="braket_dm", noise=noise)
+    got = Circuit(spec, [from_string(t) for t in texts], config)(np.empty(0), np.empty(0))
+    expected = [
+        np.trace(rho @ np.kron(pauli[letters[t][0]], pauli[letters[t][1]])).real
+        for t in texts
+    ]
+    np.testing.assert_allclose(got, expected, atol=1e-12, rtol=0)

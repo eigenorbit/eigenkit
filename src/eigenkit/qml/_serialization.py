@@ -26,8 +26,11 @@ from eigenkit.core.blocks import (
     BasicVariational,
     ControlledUnitaryBlock,
     CustomBlock,
+    ExponentialEncoding,
     Grover,
     HamiltonianQPEBlock,
+    KrausChannel,
+    PauliEncoding,
     QFTBlock,
     QPEBlock,
     QubitUnitary,
@@ -165,6 +168,8 @@ _BLOCK_TYPES = _BlockTypes(
     {
         "AngleEncoding": AngleEncoding,
         "Encoding": AngleEncoding,  # public alias (configs.Encoding)
+        "PauliEncoding": PauliEncoding,
+        "ExponentialEncoding": ExponentialEncoding,
         "BasicVariational": BasicVariational,
         "Variational": BasicVariational,  # public alias (configs.Variational)
         "StrongVariational": StrongVariational,
@@ -173,6 +178,7 @@ _BLOCK_TYPES = _BlockTypes(
         "AmplitudeEncoding": AmplitudeEncoding,
         "S0": S0,
         "QubitUnitary": QubitUnitary,
+        "KrausChannel": KrausChannel,
         "Grover": Grover,
         "QFTBlock": QFTBlock,
         "QPEBlock": QPEBlock,

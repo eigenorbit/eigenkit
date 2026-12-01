@@ -40,7 +40,7 @@ means changing one argument.
 ## What's in it
 
 - **One circuit, many backends.** Simulators: the built-in numpy simulator,
-  PennyLane, Qiskit, Qiskit Aer (statevector and matrix-product-state), Qulacs,
+  PennyLane, Qiskit, Qiskit Aer (statevector, density matrix and matrix product state), Qulacs,
   qsim, TensorCircuit, CUDA-Q and Amazon Braket's simulators. Hardware: IBM
   through Qiskit Runtime, IQM through IQM Resonance, and the QPUs on Amazon
   Braket. Photonic circuits run on Quandela's Perceval.

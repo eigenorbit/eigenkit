@@ -33,6 +33,7 @@ from eigenkit import (  # noqa: E402
     Z,
     all_z,
 )
+from eigenkit.core.builder import CircuitBuilder  # noqa: E402
 
 
 # These tests build torch circuits on the Qiskit Runtime backend, while the
@@ -692,6 +693,41 @@ class TestSamplerPrimitive:
         assert sum(counts.values()) == 20000
         assert all(len(key) == 2 and set(key) <= {"0", "1"} for key in counts)
 
+    def test_x_basis_on_plus_gives_only_zeros(self):
+        builder = CircuitBuilder(n_qubits=2)
+        builder.h(0)
+        sampler = _Circuit(
+            blocks=builder.build(),
+            observables=all_z(2),
+            provider=QiskitRuntimeConfig(
+                backend_instance=self._noiseless(), shots=500, primitive="sampler"
+            ),
+        )
+        assert sampler.sample(np.zeros(0), np.zeros(0), basis="XZ") == {"00": 500}
+
+    @pytest.mark.parametrize("basis", ["X", "XYZ", "XQ", ("X", "z")])
+    def test_a_bad_basis_on_the_compiled_circuit_submits_nothing(
+        self, basis, monkeypatch
+    ):
+        """Called directly, as `Circuit.sample()` does not; on a QPU a wrong length
+        or letter would submit a paid job."""
+        builder = CircuitBuilder(n_qubits=2)
+        builder.h(0)
+        compiled = _Circuit(
+            blocks=builder.build(),
+            observables=all_z(2),
+            provider=QiskitRuntimeConfig(
+                backend_instance=self._noiseless(), shots=10, primitive="sampler"
+            ),
+        ).compiled
+
+        def no_sampler():
+            raise AssertionError("a job was submitted")
+
+        monkeypatch.setattr(compiled, "_sampler", no_sampler)
+        with pytest.raises(ValueError, match="basis needs one of X, Y, Z and I"):
+            compiled.counts(np.zeros(0), np.zeros(0), basis)
+
     def test_sample_works_under_the_estimator_too(self, fake_backend):
         """`sample()` is a sampler operation whichever primitive computes the
         expectation values; EstimatorV2 has no bitstrings to give."""
@@ -1000,6 +1036,40 @@ class TestQuantumKernelOnRuntime:
         assert info["method"] == "inversion"
         assert info["n_circuits"] == 12 and info["n_jobs"] == 1
         assert info["total_shots"] == 12000
+
+
+class TestTranspiledResourcesLayout:
+    def test_ancilla_before_an_input_qubit(self):
+        from qiskit import QuantumCircuit, transpile
+        from qiskit.circuit import QuantumRegister
+        from qiskit.providers.fake_provider import GenericBackendV2
+        from qiskit.transpiler import Layout, TranspileLayout
+
+        from eigenkit.core.backends._kernel_support import transpiled_resources
+
+        backend = GenericBackendV2(num_qubits=4, seed=1)
+        logical = QuantumCircuit(2)
+        logical.h(0)
+        logical.cx(0, 1)
+        transpiled = transpile(logical, backend, optimization_level=0)
+        q0, q1 = logical.qubits
+        ancillas = QuantumRegister(2, "ancilla")
+        initial_layout = Layout({ancillas[0]: 0, q1: 1, ancillas[1]: 2, q0: 3})
+        transpiled._layout = TranspileLayout(
+            initial_layout,
+            {q0: 0, q1: 1, ancillas[0]: 2, ancillas[1]: 3},
+            None,
+            _input_qubit_count=2,
+            _output_qubit_list=list(transpiled.qubits),
+        )
+        report = transpiled_resources(
+            transpiled,
+            backend,
+            logical,
+            optimization_level=0,
+            seed_transpiler=None,
+        )
+        assert report["physical_qubits"] == [3, 1]
 
 
 class TestBackendName:

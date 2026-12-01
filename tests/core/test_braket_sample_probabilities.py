@@ -165,6 +165,12 @@ class TestLocalSample:
         assert sum(counts.values()) == 500
         assert all(type(count) is int for count in counts.values())
 
+    def test_x_basis_on_plus_gives_only_zeros(self):
+        compiled = _compile(_h_on_qubit_0(), BraketConfig(shots=500))
+        assert compiled.sample(*_NO_ARGS, basis=("X", "Z")) == {"00": 500}
+        assert set(compiled.sample(*_NO_ARGS)) == {"00", "10"}
+        assert {key[2] for key in compiled._measurement_circuits} == {None, ("X", "Z")}
+
     def test_sample_with_zero_shots_raises_before_device_access(self):
         compiled = _compile(_x_on_qubit_0(), BraketConfig(shots=0))
         compiled._device = MagicMock()

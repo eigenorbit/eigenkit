@@ -37,7 +37,9 @@ def _fitted(name):
             Encoding(in_features=2, rotation="RY"),
             Variational(depth=2, rotation="RY"),
         ]
-        model = QuantumReservoirClassifier(blocks).fit(X, (X[:, :, 0] > 0).astype(int))
+        # The encoding writes on both qubits, so no qubit is left for input_reset.
+        model = QuantumReservoirClassifier(blocks, input_reset=False)
+        model.fit(X, (X[:, :, 0] > 0).astype(int))
         return model, X
     ts = np.sin(np.linspace(0, 4 * np.pi, 30))
     model = QuantumTimeSeriesRegressor(QSVR(provider="numpy"), in_size=3, shift=1)

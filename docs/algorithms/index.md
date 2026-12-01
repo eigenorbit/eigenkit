@@ -16,14 +16,15 @@ with a classical baseline, see the [EigenOrbit Library](https://eigenorbit.com/l
 | [VQE](vqe.md) | The lowest energy that a molecule or a model Hamiltonian can have. | An energy, and the angles that reached it. |
 | [QSVC / QSVR](qsvc-qsvr.md) | A similarity (kernel) matrix for a support vector model. | scikit-learn predictions. |
 | [HQNN](hqnn.md) | A trained hybrid quantum-classical neural network. | Labels, probabilities or values. |
-| [Reservoir computing](reservoir.md) | Features from a circuit that nobody trains. | A linear readout over a trajectory of states. |
+| [QRC](reservoir.md) | Features from a circuit that nobody trains. | A linear readout over a trajectory of states. |
 | [Orthogonal networks](orthogonal-networks.md) | An orthogonal matrix from RBS (Givens) rotations, as a matrix, a circuit or a layer. | An orthogonal map, a fine-tuned layer, or a certified radius. |
 
 The names in the first column are acronyms, and each page defines its own: iterative
 quantum amplitude estimation (IQAE), the Harrow-Hassidim-Lloyd algorithm (HHL), the
 quantum Fourier transform (QFT), the Quantum Approximate Optimization Algorithm
 (QAOA), the Variational Quantum Eigensolver (VQE), the quantum support vector
-classifier and regressor (QSVC and QSVR), and hybrid quantum neural networks (HQNN).
+classifier and regressor (QSVC and QSVR), hybrid quantum neural networks (HQNN), and
+quantum reservoir computing (QRC).
 
 ## Glossary
 
@@ -36,6 +37,13 @@ These terms come up on several pages. Each is also defined where it first appear
   operators \(X\), \(Y\) and \(Z\). Its **expectation value** \(\langle O \rangle\) is
   the average outcome over many measurements, a real number that is often in
   \([-1, 1]\).
+- **Shots**: the number of times a circuit is run and measured. An expectation value
+  read from shots carries statistical noise of order \(1/\sqrt{\mathrm{shots}}\);
+  without shots, a simulator returns exact values.
+- **Density matrix**: a \(2^n \times 2^n\) matrix \(\rho\) that describes a state with
+  classical uncertainty, for example after noise or a reset. It holds \(4^n\)
+  numbers, where a statevector holds \(2^n\). A **noise channel** acts on it through
+  its Kraus operators, \(\rho \to \sum_k K_k \rho K_k^\dagger\).
 - **Ansatz**: a circuit template with free (trainable) parameters, such as a
   `Variational` block. "Variational" means that these parameters are tuned by
   optimisation.
@@ -75,6 +83,29 @@ These terms come up on several pages. Each is also defined where it first appear
 - **Unary basis**: the \(n\) states of \(n\) qubits in which exactly one qubit is `1`. A
   circuit of RBS gates never leaves it, and acts on it as an orthogonal matrix; see
   [Orthogonal networks](orthogonal-networks.md).
+- **RBS gate** (reconfigurable beam splitter): a two-qubit gate that rotates
+  \(|01\rangle\) and \(|10\rangle\) by an angle \(\theta\) and leaves \(|00\rangle\) and
+  \(|11\rangle\) alone. On the unary basis it is a Givens rotation.
+- **Lipschitz constant and certified radius**: a network with Lipschitz constant
+  \(L\) changes its output by at most \(L\) times the change of its input. With a
+  known \(L\), the certified radius is the size of an input perturbation below which
+  the prediction provably stays the same. An orthogonal layer has \(L = 1\).
 - **Barren plateau**: a failure where the training gradients of a circuit shrink
   exponentially as the circuit gets wider or deeper, so it stops learning. It is a risk
   for the [HQNN](hqnn.md) family.
+- **Reservoir and readout**: a reservoir is a circuit with fixed random weights,
+  driven by a sequence of inputs. Only the **readout**, a linear model on the features
+  that the reservoir produces, is trained; see [QRC](reservoir.md).
+- **Input reset and hidden qubits**: in a reservoir with input reset, the qubits that
+  read an input are reset before each new input, and the **hidden qubits**, which read
+  none, keep the memory of the earlier inputs.
+- **Washout**: the first timesteps of a sequence, which the readout leaves out while
+  the reservoir forgets its start state.
+- **Memory capacity**: how much of its past input a reservoir recalls. For each delay
+  \(\tau\), it takes the share of the variance of the input \(u(t - \tau)\) that a
+  linear readout of the features recovers, and sums these shares over the delays.
+  Features that hold the last \(n\) inputs give \(n\), and it is at most about the
+  rank of the features.
+- **Echo state network**: the classical reservoir, a random recurrent neural network
+  with a trained linear readout. eigenkit's classical baseline is
+  `EchoStateRegressor`.

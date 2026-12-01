@@ -2,7 +2,10 @@
 
 Blocks are combined into a circuit with `Circuit(blocks=[...])`:
 
-- `Encoding` encodes classical features as rotation angles.
+- `AngleEncoding` encodes classical features as rotation angles. `Encoding` is the
+  same class.
+- `PauliEncoding` and `ExponentialEncoding` write each feature on several qubits,
+  with the gates `H` and `RZ`.
 - `Variational` applies, in each layer, one trainable rotation to every qubit,
   followed by a ladder of controlled-NOT (CNOT) gates.
 - `StrongVariational` applies, in each layer, trainable `RZ`, `RY` and `RZ`
@@ -64,10 +67,18 @@ Example:
 import importlib
 
 from .core.backends.numpy_backend import NumpyConfig
-from .core.blocks import AngleEncoding as Encoding
+from .core.blocks import (
+    AngleEncoding,
+    ExponentialEncoding,
+    PauliEncoding,
+    Reuploading,
+    StrongVariational,
+)
 from .core.blocks import BasicVariational as Variational
-from .core.blocks import Reuploading, StrongVariational
 from .core.provider import _EXTRA_HINT
+
+
+Encoding = AngleEncoding
 
 
 # config name -> defining backend module (under eigenkit.core.backends)
@@ -112,7 +123,10 @@ def __getattr__(name: str):
 
 
 __all__ = [
+    "AngleEncoding",
     "Encoding",
+    "PauliEncoding",
+    "ExponentialEncoding",
     "Variational",
     "StrongVariational",
     "Reuploading",

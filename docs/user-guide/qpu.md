@@ -170,7 +170,7 @@ for config in (
 | `n_2q_gates_unrouted` | The same count for the circuit on the native gates of the device, with every qubit connected to every other. |
 | `routing_overhead_2q` | `n_2q_gates - n_2q_gates_unrouted`, which is the number of two-qubit gates that the coupling map adds. |
 | `physical_qubits` | Where the layout placed each logical qubit. |
-| `estimated_success_probability` | The product of `1 - error` over every operation and readout, from the error rates of the target (for the IQM fake backends, from their error profile). Idle time between operations is not counted. On the fake IBM devices, it matched the measured loss of contrast of a kernel within `0.02`. On the IQM fake backends, it overestimates deep circuits: `0.85` against a measured `0.42` for a 4-qubit ZZ kernel with `64` two-qubit gates on Garnet. |
+| `estimated_success_probability` | The product of \(1 - \epsilon\) over every operation and readout, with \(\epsilon\) its error rate from the target (for the IQM fake backends, from their error profile). Idle time between operations stays out of the product. On the fake IBM devices, it matched the measured loss of contrast of a kernel within `0.02`. On the IQM fake backends, it reads the error rates of the device qubits that each gate runs on. For a 4-qubit ZZ kernel (`reps=2`) with `64` two-qubit gates on `IQMFakeGarnet` (`optimization_level=3`, `seed_transpiler=0`), the estimate is `0.65`. The exact value of `K(x, x)` is `1`, and its mean over 8 random points with `4096` shots each is about `0.42`, so on this deep circuit the estimate is above the measured value. |
 
 `Circuit.transpiled_circuit()` returns the Qiskit circuit itself, for
 `.draw("mpl")`. Set `seed_transpiler` to compare two configurations fairly, because
@@ -184,7 +184,8 @@ queue finish in another session.
 ## Sampling: counts, probabilities, and QAOA on hardware
 
 Hardware does not return expectation values. It returns a histogram of measured
-bitstrings. Braket, Qiskit Runtime and IQM give access to this histogram directly:
+bitstrings. Braket, Qiskit Runtime and IQM give access to this histogram directly, and so do
+Aer and PennyLane with `shots`:
 
 ```python
 counts = circuit.sample(weights, x)
@@ -194,7 +195,8 @@ counts = circuit.sample(weights, x)
 In the keys, qubit 0 is the most significant bit, so `"100"` means that qubit 0 is
 excited and the others are in the ground state. This is the same convention as
 everywhere else in the library. The counts add up to the `shots` configured for the
-backend.
+backend. `basis="X"` measures every qubit in the `X` basis, and one letter per qubit,
+such as `basis="ZX"`, measures each qubit in its own basis.
 
 `circuit.probabilities(weights, x)` turns the same histogram into the full
 distribution over `2**n_qubits` states. On hardware, it is an *estimate from the
@@ -327,7 +329,16 @@ needs no flag.
   Pass the same `method` as the one the task was submitted with. Values with the shape
   of another method or circuit raise a `ValueError`.
 - `handle.result()` raises a `RuntimeError`, which names the task and its state, when
-  the task ended as `FAILED` or `CANCELLED`, or when the polling timed out.
+  the task ended as `FAILED` or `CANCELLED`, or when the polling timed out. A failed
+  task's message includes the reason AWS gives.
+- SV1 runs circuits of at most `34` qubits and DM1 of at most `17`, the limits of the
+  two simulators. A wider circuit raises a `ValueError` when it is compiled, before a
+  task is created.
+- DM1 runs a `Channel`, and the channels of `noise=Noise(...)`, when they are one of
+  Braket's named noise channels. At the time of writing DM1 fails to compile every
+  `kraus` pragma, after the task is created, so a channel with other Kraus operators
+  raises a `ValueError` when the circuit is compiled for DM1, before any task
+  ([Noise and Reset](reservoir-noise.md#where-it-runs)).
 
 #### Braket shot rules and result types
 
@@ -406,6 +417,10 @@ all-zeros state divided by the number of shots. Above an exact limit, use
 - `sample()` and `probabilities()` go through `SamplerV2`, whichever primitive is
   configured, because `EstimatorV2` has no bitstrings to return. `primitive` only
   chooses how the expectation values are obtained.
+- `initial_layout` gives the physical qubit of each qubit of the circuit, and the
+  transpiler starts from it. A longer layout is allowed: its first qubits are used.
+  `scheduling_method="alap"` or `"asap"` makes the idle periods of the compiled circuit
+  explicit delays, on the qubits the circuit uses.
 - `primitive_options` passes Qiskit Runtime options to every primitive the backend
   builds, for example dynamical decoupling and Pauli twirling:
 
@@ -424,8 +439,10 @@ all-zeros state divided by the number of shots. Above an exact limit, use
     )
     ```
 
-    Qiskit Runtime checks the options when the primitive is built, before anything
-    is submitted. `shots` and the job tags always come from the configuration and
+    `QiskitRuntimeConfig` checks the options against those of `primitive` when the
+    configuration is built, and raises `ValueError` for an option the primitive does
+    not have. Qiskit Runtime checks them again when the primitive is built, before
+    anything is submitted. `shots` and the job tags always come from the configuration and
     `submit()`. With twirling, the job runs `num_randomizations *
     shots_per_randomization` shots. Set both so that the product equals `shots`:
     with `"auto"`, Qiskit Runtime rounds up and can run more shots than asked. The
@@ -437,10 +454,12 @@ all-zeros state divided by the number of shots. Above an exact limit, use
   sample.
 - The `submit()` of the compiled circuit takes two keyword arguments. `method=`
   chooses what the job computes: `"run"` (the default, which measures the
-  observables), `"sample"` or `"probabilities"`
+  observables), `"sample"`, `"probabilities"` or `"records"`
   (`QiskitRuntimeCompiled.submit_methods` lists them). Each returns what the waiting
   method of the same name returns. `"sample"` and `"probabilities"` are one
-  `SamplerV2` job in the `Z` basis, whichever primitive is used.
+  `SamplerV2` job in the `Z` basis, whichever primitive is used. `"records"` is one
+  `SamplerV2` job of a circuit with `Measure` gates, and returns the bits of every
+  shot, as `Circuit.records()` does.
   `zero_state_probability` is not a method of `submit()`. Quantum kernels call
   `submit_zero_state_probabilities()`, which sends a whole batch as one job, and
   `retrieve_zero_state_probabilities(job_id)` attaches to it again (see

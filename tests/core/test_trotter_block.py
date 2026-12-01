@@ -36,6 +36,11 @@ def _rx(theta: float) -> np.ndarray:
     return np.array([[c, -1j * si], [-1j * si, c]], dtype=complex)
 
 
+def _ry(theta: float) -> np.ndarray:
+    c, si = np.cos(theta / 2), np.sin(theta / 2)
+    return np.array([[c, -si], [si, c]], dtype=complex)
+
+
 def _cnot(control: int, target: int, n: int) -> np.ndarray:
     dim = 2**n
     m = np.zeros((dim, dim), dtype=complex)
@@ -52,10 +57,10 @@ def _gates_to_unitary(gates, n: int) -> np.ndarray:
     for g in gates:
         if g.name == "H":
             m = _embed1(_H, g.qubits[0], n)
-        elif g.name in ("RZ", "RX"):
+        elif g.name in ("RZ", "RX", "RY"):
             p = g.params[0]
             angle = float(getattr(p, "value", p))
-            rot = _rz(angle) if g.name == "RZ" else _rx(angle)
+            rot = {"RZ": _rz, "RX": _rx, "RY": _ry}[g.name](angle)
             m = _embed1(rot, g.qubits[0], n)
         elif g.name == "CNOT":
             m = _cnot(g.qubits[0], g.qubits[1], n)
@@ -157,8 +162,9 @@ def test_uses_only_elementary_gates():
     A = _random_hermitian(4, seed=2, scale=0.3)
     gates = TrotterBlock(pauli_decompose(A), time=0.5, steps=3).build(2).gates
     # RX(±π/2) maps Y into the Z basis, matching CircuitBuilder.pauli_exponential, so
-    # a Y term costs the provider no discrete S/Sdg gate.
-    allowed = {"H", "RX", "CNOT", "RZ"}
+    # a Y term costs the provider no discrete S/Sdg gate. A one-qubit term is one
+    # RX, RY or RZ.
+    allowed = {"H", "RX", "RY", "CNOT", "RZ"}
     assert {g.name for g in gates} <= allowed
     # Crucially: no dense unitary black-box.
     assert all(g.name not in ("QubitUnitary", "ControlledQubitUnitary") for g in gates)

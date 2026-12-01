@@ -192,12 +192,13 @@ Backend-specific details to notice:
 - **Qiskit Aer** reuses the plain Qiskit backend's IR translation verbatim
   (gate lowering, symbolic `Parameter` binding, `SparsePauliOp` observables)
   and swaps only the execution primitive: expectation values come from Aer's
-  `save_expectation_value` rather than `Statevector.from_instruction`. Aer
-  already ships in the `qiskit` extra, so it adds no new dependency. Two cores
-  are exposed as two provider ids — `qiskit-aer` (dense statevector, ~1e-12
-  against numpy) and `qiskit-aer-mps` (matrix product state, exact at
-  unbounded bond dimension, ~1e-9). The MPS core rejects `cry` rather than decomposing
-  it, so MPS-bound circuits get a basis translation first.
+  `save_expectation_value`. Aer ships in the `qiskit` extra. Three
+  methods are available: `qiskit-aer` (statevector, ~1e-12 against numpy),
+  `qiskit-aer-mps` (matrix product state, exact at unbounded bond dimension, ~1e-9)
+  and `QiskitAerConfig(method="density_matrix")`. All three take `shots` and
+  `seed_simulator`. `noise=Noise(...)` runs on the density-matrix method, and on the
+  statevector method with `shots`. The MPS core rejects `cry`,
+  so MPS-bound circuits get a basis translation first.
 - **Braket** uses `FreeParameter`, but Braket *deduplicates* identical
   result-types on the SDK side, so we mirror that with a per-Pauli-term
   index dictionary in our aggregation plan. See the comment in
@@ -357,12 +358,14 @@ The framework-free class that ties the compute layer together. Read in order:
    own `CompiledCircuit.jacobian` (the numpy sim's analytic adjoint, PennyLane's
    autodiff) and falls back to core parameter-shift only when absent;
    `_chain_rule_jacobians` handles weights wrapped in `Scale`/`Multiply`/etc.
-6. The other measurement and inspection methods — `probabilities`, `sample`,
-   `statevector(initial_state=)`, `zero_state_probability` /
+6. The other measurement and inspection methods (`probabilities`,
+   `sample(basis=)`, `statevector(initial_state=)`,
+   `density_matrix(initial_state=)`, `zero_state_probability` /
    `zero_state_probabilities`, `submit`, `dry_run_info`, `resources`,
-   `transpiled_circuit` — forward to the compiled handle's method of the same
-   name and raise `NotImplementedError` (via `_require_backend`) when the
-   backend has none; `draw` and `draw_mpl` render the `CircuitSpec` itself.
+   `transpiled_circuit`) forward to the compiled handle's method of the same
+   name. A backend that defines the method answers; any other backend raises
+   `NotImplementedError` (via `_require_backend`). `draw` and `draw_mpl` render
+   the `CircuitSpec` itself.
 7. Interface dispatch: `interface="numpy"` is handled inline in `__call__`
    (numpy is not in the registry); `interface="torch"` delegates to the
    registered torch interface (`core/interfaces.py`), which lives in the
@@ -391,8 +394,9 @@ framework-free `core.circuit.Circuit` (weights passed per call). Pass
 
 📄 [src/eigenkit/configs.py](src/eigenkit/configs.py)
 
-Just re-exports. `Encoding` is `AngleEncoding`. `Variational` is
-`BasicVariational`. `StrongVariational` and `Reuploading` are themselves.
+This file re-exports the blocks. `Encoding` is `AngleEncoding`, and both names are exported.
+`Variational` is `BasicVariational`. `PauliEncoding`, `ExponentialEncoding`,
+`StrongVariational` and `Reuploading` are themselves.
 `NumpyConfig` is imported eagerly; every SDK config (`PennyLaneConfig`,
 `QiskitConfig`, `BraketConfig`, `IQMConfig`, …) is resolved lazily from its
 backend module on first access.
@@ -603,7 +607,8 @@ gates, observable types) and how to contribute changes, see
 src/eigenkit/
 ├── __init__.py            ← public API surface (lazy re-exports; core only at import)
 ├── circuit.py             ← top-level Circuit dispatcher (numpy default; interface=)
-├── configs.py             ← Encoding/Variational/StrongVariational/Reuploading + *Config
+├── configs.py             ← Encoding (= AngleEncoding)/PauliEncoding/ExponentialEncoding/
+│                            Variational/StrongVariational/Reuploading + *Config
 ├── core/                  ← COMPUTE LAYER (numpy + scipy, framework-free)
 │   ├── ir.py              ← pure data (CircuitSpec, Parameter, Observable, ...)
 │   ├── provider.py        ← Provider protocol + registry (eager + lazy)
@@ -611,6 +616,7 @@ src/eigenkit/
 │   ├── observables.py     ← PauliExpr, X/Y/Z, from_string alias
 │   ├── builder.py         ← CircuitBuilder (imperative)
 │   ├── blocks.py          ← Block protocol + concrete blocks + assemble
+│   ├── noise.py           ← Noise channels (Kraus) for numpy, Aer and Braket
 │   ├── circuit.py         ← numpy Circuit (weights per call) + interface dispatch
 │   ├── variational.py     ← minimize_expectation (scipy variational spine)
 │   ├── optimizers.py      ← spsa, gradient-free (exported top-level)
@@ -624,7 +630,7 @@ src/eigenkit/
 │       ├── numpy_backend.py         ← built-in reference simulator (adjoint grads)
 │       ├── pennylane_backend.py     ← lazy-registered
 │       ├── qiskit_backend.py
-│       ├── qiskit_aer_backend.py    ← Aer dense + MPS cores (in the `qiskit` extra)
+│       ├── qiskit_aer_backend.py    ← Aer statevector, density-matrix + MPS (`qiskit` extra)
 │       ├── braket_backend.py        ← local + cloud + QPU via config switch
 │       ├── qiskit_runtime_backend.py← IBM Runtime (Eagle/Heron + FakeBackends)
 │       ├── iqm_backend.py           ← IQM Resonance via iqm-client (counts-only)
@@ -642,7 +648,8 @@ src/eigenkit/
 │   │                        Jordan-Wigner / Bravyi-Kitaev, VQE, UCCSD, molecules
 │   └── interop.py         ← OpenFermion adapters
 ├── reservoir/             ← RING (numpy): quantum reservoir computing —
-│                            driver, policies, feature maps, ridge readout
+│                            driver, policies, families, feature maps,
+│                            diagnostics, ridge readout
 ├── qml/                   ← RING (sklearn): QuantumKernel, QSVC/QSVR, QRC
 │   ├── _base.py           ← BaseQuantumEstimator/Classifier/Regressor (sklearn)
 │   ├── _kernels.py        ← QuantumKernel (numpy interface, zero_state_probability)
@@ -673,8 +680,10 @@ src/eigenkit/
 │   ├── circuit.py         ← TorchCircuit (nn.Module owning weights)
 │   ├── interface.py       ← torch interface adapter (autograd.Functions)
 │   ├── layers/            ← Basic/Reupload/Ensemble/OrthogonalQNN/MinMaxNorm
-│   └── estimators/        ← HQNC/HQNR/Recurrent*/Custom*/Generic*/Timeseries + _nn.py
-├── benchmark/             ← comparison harness (`benchmark` extra)
+│   └── estimators/        ← HQNC/HQNR/Recurrent*/Custom*/Generic*/Timeseries + _nn.py,
+│                            baselines.py (sequence_baseline: LSTM / transformer)
+├── benchmark/             ← comparison harness (`benchmark` extra), time-series runner
+│                            and classical baselines (_timeseries.py, _baselines.py)
 └── datasets/              ← supervised dataset utilities (`datasets` extra)
 
 tests/
@@ -769,19 +778,19 @@ pyproject.toml
 
 | Backend | Auto-registered | Gradients | Notes |
 |---|---|---|---|
-| numpy | yes (`"numpy"`) | adjoint | **Default.** Built-in reference statevector sim, zero extra deps. |
-| PennyLane | lazy (`"pennylane"`) | native | Any PennyLane device via `PennyLaneConfig`. The `pennylane` extra. |
+| numpy | yes (`"numpy"`) | adjoint; parameter-shift with a `Reset`, a `Channel` or noise | **Default.** Built-in reference statevector sim, zero extra deps. A `Reset`, a `Channel` or `NumpyConfig(noise=Noise(...))` runs on the density matrix and gives `density_matrix()`. |
+| PennyLane | lazy (`"pennylane"`) | native | Any PennyLane device via `PennyLaneConfig`, with `shots` and `seed` for sampling and `sample()`. `"default.mixed"` runs a `Channel`; `"default.qubit"` with `shots` runs mid-circuit `Measure`, read by `records()`. The `pennylane` extra. |
 | Qiskit | lazy (`"qiskit"`) | parameter-shift | Statevector simulator; finite shots not wired yet. |
-| Qiskit Aer | lazy (`"qiskit-aer"`) | parameter-shift | Aer's dense statevector core, read through `save_expectation_value`. Ships in the `qiskit` extra — no new dependency. Matches numpy to ~1e-12. |
+| Qiskit Aer | lazy (`"qiskit-aer"`) | parameter-shift | Aer's statevector core, or its density-matrix core with `QiskitAerConfig(method="density_matrix")`, read through `save_expectation_value`. Both take `shots` and `seed_simulator`. `noise=Noise(...)` runs on the density-matrix core, and on the statevector core with `shots`. `Reset` and a `Channel` run with `shots` or on the density-matrix core; with `shots` and no `backend_instance`, mid-circuit `Measure` is read by `records()`. Keeps a `Barrier`. Ships in the `qiskit` extra. Matches numpy to ~1e-12. |
 | Qiskit Aer MPS | lazy (`"qiskit-aer-mps"`) | parameter-shift | Same backend, `method="matrix_product_state"`. Exact at unbounded bond dimension (~1e-9, the gap being SVD truncation). |
-| Braket (local) | lazy (`"braket"`) | parameter-shift | Default `LocalSimulator`. The `braket` extra. |
-| Braket (cloud / QPU) | (same backend, config switch) | parameter-shift / none | `BraketConfig(device_arn=...)`. QPU disables gradients (unless `enable_gradients=True`) and enforces `shots > 0`. |
-| Qiskit Runtime | opt-in | none / parameter-shift (`enable_gradients=True`) | `QiskitRuntimeConfig` targets IBM Eagle / Heron and FakeBackends. `primitive="sampler"` swaps `EstimatorV2` for `SamplerV2`, reducing expectation values from raw counts. |
+| Braket (local) | lazy (`"braket"`) | parameter-shift | `LocalSimulator`, `"braket_sv"` by default. `BraketConfig(local_backend="braket_dm")` runs `noise=Noise(...)` and a `Channel` on at most two qubits, sent as Braket's named noise channels where there is one and as `Kraus` otherwise. The `braket` extra. |
+| Braket (cloud / QPU) | (same backend, config switch) | parameter-shift / none | `BraketConfig(device_arn=...)`. QPU disables gradients (unless `enable_gradients=True`) and enforces `shots > 0`. SV1 takes at most 34 qubits and DM1 at most 17, refused before a task is created. DM1 runs a `Channel` only if it is one of Braket's named noise channels: its `kraus` pragma fails on the AWS side, so any other channel is refused at compile time, before a task. |
+| Qiskit Runtime | opt-in | none / parameter-shift (`enable_gradients=True`) | `QiskitRuntimeConfig` targets IBM Eagle / Heron and FakeBackends. `primitive="sampler"` swaps `EstimatorV2` for `SamplerV2`, reducing expectation values from raw counts. Runs `Reset` and mid-circuit `Measure` (read by `records()` or `submit(method="records")`), and keeps a `Barrier`. `initial_layout`, `scheduling_method` and `primitive_options` (checked against the primitive when the config is built) set the placement, the schedule and the options of the primitive. |
 | IQM | lazy (`"iqm"`) | none / parameter-shift (`enable_gradients=True`) | `IQMConfig` targets IQM Resonance through iqm-client, plus IQM's noise-modelled fake backends. Counts-only hardware, so every value is reduced from bitstring histograms. The `iqm` extra. |
 | CUDA-Q | opt-in | parameter-shift | Optional `cudaq` dependency. `Sum` and `Multiply` over symbolic refs are not supported (cudaq `QuakeValue` arithmetic is restricted). |
 | Qulacs | lazy (`"qulacs"`) | adjoint | Fast C++ statevector sim. Native reverse-mode gradient via `backprop`; full gate set; the `qulacs` extra. |
-| TensorCircuit | lazy (`"tensorcircuit"`) | adjoint (`jax.jacrev`) | Tensor-network sim via tensorcircuit-ng on JAX, vectorised with `jax.vmap` and `jax.jit`-compiled. Exact contraction, so a constant factor rather than sub-exponential reach; best on reused/amortised workloads. The `tensorcircuit` extra. |
-| qsim | lazy (`"qsim"`) | parameter-shift | Google's qsim via the `qsimcirq` Cirq bridge. **Single-precision (fp32)** — fast, ~1e-6 residual, so it does not pass a 1e-9 parity gate. The `qsim` extra. |
+| TensorCircuit | lazy (`"tensorcircuit"`) | adjoint (`jax.jacrev`) | Tensor-network sim via tensorcircuit-ng on JAX, vectorised with `jax.vmap` and `jax.jit`-compiled. Runs `QubitUnitary` on any number of qubits. Exact contraction, so a constant factor rather than sub-exponential reach; best on reused/amortised workloads. The `tensorcircuit` extra. |
+| qsim | lazy (`"qsim"`) | parameter-shift | Google's qsim via the `qsimcirq` Cirq bridge. **Single-precision (fp32)** — fast, ~1e-6 residual, so it does not pass a 1e-9 parity gate. Runs `QubitUnitary` on at most 6 qubits. The `qsim` extra. |
 
 Braket, Qiskit Runtime and IQM support async dispatch via
 `circuit.submit(weights, inputs) -> JobHandle` on the numpy `Circuit`

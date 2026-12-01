@@ -16,7 +16,7 @@ from eigenkit.photonics.reservoir import (
     random_reservoir_spec,
     run_photonic_reservoir,
 )
-from eigenkit.reservoir import Carry, LinearReadout, Stateless
+from eigenkit.reservoir import LinearReadout, Rolling, Stateless
 
 
 pytest.importorskip("perceval")
@@ -134,7 +134,7 @@ def test_sequential_policy_rejected():
     spec, weights = random_reservoir_spec(3, n_inputs=1, rng=rng)
     seqs = rng.uniform(-1.0, 1.0, size=(2, 4, 1))
     with pytest.raises(NotImplementedError, match="stateless"):
-        run_photonic_reservoir(spec, weights, seqs, policy=Carry())
+        run_photonic_reservoir(spec, weights, seqs, policy=Rolling())
 
 
 def test_reservoir_learns_bilinear_memory_task():

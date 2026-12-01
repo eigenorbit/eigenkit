@@ -25,14 +25,15 @@ def _base_quantum_estimator():
     return BaseQuantumEstimator
 
 
-def _is_sklearn_builtin_estimator(model: Any) -> bool:
-    """True for estimators from the sklearn package (not kit quantum bases)."""
+def _is_sklearn_or_benchmark_estimator(model: Any) -> bool:
+    """True for estimators of `sklearn` or `eigenkit.benchmark`, the modules that
+    `compare` trusts besides the quantum bases."""
     if not isinstance(model, BaseEstimator) or isinstance(
         model, _base_quantum_estimator()
     ):
         return False
     module = type(model).__module__
-    return module == "sklearn" or module.startswith("sklearn.")
+    return module == "sklearn" or module.startswith(("sklearn.", "eigenkit.benchmark."))
 
 
 def _collect_non_sklearn_components(model: Any) -> list[str]:
@@ -42,7 +43,7 @@ def _collect_non_sklearn_components(model: Any) -> list[str]:
     return [
         f"{key} ({type(val).__name__})"
         for key, val in model.get_params(deep=True).items()
-        if isinstance(val, BaseEstimator) and not _is_sklearn_builtin_estimator(val)
+        if isinstance(val, BaseEstimator) and not _is_sklearn_or_benchmark_estimator(val)
     ]
 
 
@@ -54,14 +55,15 @@ def _validate_benchmark_models(
         name = type(model).__name__
         locator = f"models[{i}]" if model_names is None else f"models[{model_names[i]!r}]"
         is_kit = isinstance(model, _base_quantum_estimator())
-        is_sklearn = _is_sklearn_builtin_estimator(model)
+        is_sklearn = _is_sklearn_or_benchmark_estimator(model)
 
         if not is_kit and not is_sklearn:
             raise TypeError(
                 f"{locator} ({name!r}) is not supported. "
                 "Each model must subclass BaseQuantumEstimator, "
                 "BaseQuantumClassifier, or BaseQuantumRegressor, "
-                "or be a built-in sklearn estimator (module sklearn.*)."
+                "or be a built-in sklearn estimator (module sklearn.*) or an "
+                "estimator of eigenkit.benchmark."
             )
         if not callable(getattr(model, "fit", None)):
             raise TypeError(f"{locator} ({name!r}) has no callable fit() method.")
@@ -172,7 +174,7 @@ def _try_save_model(
         model.save(path)
         return path
 
-    if _is_sklearn_builtin_estimator(model):
+    if _is_sklearn_or_benchmark_estimator(model):
         import io
 
         import joblib

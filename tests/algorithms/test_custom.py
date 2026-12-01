@@ -4,6 +4,7 @@ from sklearn.base import ClassifierMixin, RegressorMixin, clone
 from torch import nn
 
 from eigenkit.configs import Encoding, StrongVariational
+from eigenkit.core.blocks import ExponentialEncoding, PauliEncoding
 from eigenkit.core.observables import all_z
 from eigenkit.torch.estimators import (
     CustomQuantumClassifier,
@@ -51,6 +52,20 @@ def test_regressor_fit_predict(reg_data):
     preds = model.predict(X_te)
     assert preds.shape == (len(X_te),)
     assert preds.dtype == np.float32
+
+
+@pytest.mark.parametrize("encoding", [PauliEncoding, ExponentialEncoding])
+def test_regressor_fits_with_a_copy_encoding(reg_data, encoding):
+    X_tr, y_tr, X_te, _ = reg_data
+    model = CustomQuantumRegressor(
+        blocks=[encoding(in_features=4), StrongVariational(depth=1)],
+        observables=_default_observables(4),
+        provider="numpy",
+        epochs=2,
+        batch_size=8,
+    )
+    model.fit(X_tr, y_tr)
+    assert model.predict(X_te).shape == (len(X_te),)
 
 
 def test_in_features_inferred_from_encoding_block(clf_data):

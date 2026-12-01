@@ -51,6 +51,11 @@ def test_generators_dict_keys():
         "generate_regression",
         "generate_sine_wave",
         "generate_ar_process",
+        "narma10",
+        "mackey_glass",
+        "lorenz63",
+        "memory_task",
+        "fourier_series",
     }
 
 

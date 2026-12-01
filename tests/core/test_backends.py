@@ -379,6 +379,23 @@ class TestPennyLaneShots:
         out = shots_circuit(torch.tensor(weights), torch.tensor(inputs))
         assert np.allclose(out.detach().numpy(), analytic(weights, inputs), atol=0.05)
 
+    def test_sample_in_the_x_basis_on_plus_gives_only_zeros(self):
+        spec = CircuitSpec(
+            n_qubits=2, n_weights=0, n_inputs=0, gates=(Gate("H", (0,)), Gate("X", (1,)))
+        )
+        compiled = PennyLaneBackend(config=PennyLaneConfig(shots=500)).compile(
+            spec, all_z(2)
+        )
+        no_args = (np.empty(0), np.empty(0))
+        assert compiled.sample(*no_args, basis=("X", "Z")) == {"01": 500}
+        assert set(compiled.sample(*no_args)) == {"01", "11"}
+
+    def test_sample_needs_shots(self):
+        spec = CircuitSpec(n_qubits=1, n_weights=0, n_inputs=0, gates=())
+        compiled = PennyLaneBackend().compile(spec, all_z(1))
+        with pytest.raises(ValueError, match="needs shots"):
+            compiled.sample(np.empty(0), np.empty(0))
+
     def test_zero_state_probability_with_shots(self, weights, inputs):
         """Hadamard on the first qubit gives p(0…0) ≈ 0.5; verify the
         shots branch in the lazy zsp qnode runs and stays in bounds."""

@@ -143,6 +143,24 @@ def test_concrete_dataset_y_is_float(tmp_path):
     assert data["y_test"].dtype == np.float32
 
 
+@pytest.mark.parametrize("name", ["iris", "concrete"], ids=["sklearn", "url"])
+def test_split_random_state_seeds_the_train_validation_and_test_split(name, tmp_path):
+    csv_bytes = _make_concrete_csv(50)
+
+    def fake_urlopen(url, context):
+        return io.BytesIO(csv_bytes)
+
+    with patch.dict(os.environ, {"EIGENKIT_DATA_DIR": str(tmp_path)}):
+        with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+            given = load_dataset(
+                name, validation_size=0.2, random_state=0, split_random_state=7
+            )
+            reference = load_dataset(name, validation_size=0.2, random_state=7)
+
+    for key in ("X_train", "X_val", "X_test"):
+        np.testing.assert_array_equal(given[key], reference[key])
+
+
 def _make_beijing_csv(n_rows: int = 100) -> bytes:
     rng = np.random.default_rng(0)
     header = (

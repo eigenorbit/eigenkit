@@ -49,6 +49,7 @@ except ImportError:  # the config stays importable; the backend raises on use
 if TYPE_CHECKING:  # torch is an optional extra — type-only import, never at runtime
     import torch
 
+from ..channels import _kraus_arrays
 from ..ir import (
     ALL_GATES,
     CircuitSpec,
@@ -64,9 +65,11 @@ from ..ir import (
 from ..provider import (
     Capabilities,
     CompiledCircuit,
+    _validate_density,
     batch_call,
     validate_initial_state,
 )
+from . import _sampling
 from ._state_prep import state_prep_unitary
 
 
@@ -86,6 +89,9 @@ class PennyLaneConfig:
         diff_method: The PennyLane differentiation method. With `"best"`,
             PennyLane chooses for each device, usually backpropagation on a
             simulator and the parameter-shift rule on hardware. Default: `"best"`.
+        seed: A non-negative sampling seed for devices that accept `seed`.
+            Rebuilding the provider repeats its random stream. `None` keeps the
+            device's default randomness. Default: `None`.
     """
 
     device_name: str = "default.qubit"
@@ -96,6 +102,13 @@ class PennyLaneConfig:
     # "adjoint", "backprop", or "parameter-shift". Torch training is unaffected
     # — it flows autograd through the tape via `run_torch`.
     diff_method: str = "best"
+    seed: int | None = None
+
+    def __post_init__(self):
+        if self.seed is not None and (
+            not isinstance(self.seed, (int, np.integer)) or self.seed < 0
+        ):
+            raise ValueError("seed must be None or a non-negative integer")
 
     def make_backend(self) -> "PennyLaneBackend":
         """Build the backend that this configuration describes.
@@ -188,6 +201,8 @@ def _apply_gate(gate: Gate, weights, inputs) -> None:
             qml.QubitUnitary(_data_to_array(gate.data[0]), wires=list(gate.qubits))
         case "ControlledQubitUnitary":
             _apply_controlled_qubit_unitary(gate)
+        case "Channel":
+            qml.QubitChannel(_kraus_arrays(gate.data), wires=list(gate.qubits))
         case _:
             raise NotImplementedError(f"gate '{gate.name}' not implemented")
 
@@ -242,6 +257,8 @@ def _apply_gate_with_angle(gate: Gate, angle) -> None:
             qml.QubitUnitary(_data_to_array(gate.data[0]), wires=list(gate.qubits))
         case "ControlledQubitUnitary":
             _apply_controlled_qubit_unitary(gate)
+        case "Channel":
+            qml.QubitChannel(_kraus_arrays(gate.data), wires=list(gate.qubits))
         case _:
             raise NotImplementedError(f"gate '{gate.name}' not implemented")
 
@@ -261,6 +278,7 @@ class PennyLaneCompiled(CompiledCircuit):
         circuit: CircuitSpec,
         observables: Sequence[Observable],
         config: PennyLaneConfig,
+        rng: np.random.Generator | None = None,
     ):
         """Prepare the circuit for repeated evaluation.
 
@@ -271,6 +289,7 @@ class PennyLaneCompiled(CompiledCircuit):
             circuit (CircuitSpec): The circuit to prepare.
             observables (Sequence[Observable]): The observables to measure.
             config (PennyLaneConfig): The device settings.
+            rng (np.random.Generator | None): The provider's sampling stream.
         """
         self._circuit = circuit
         self._shots = config.shots
@@ -278,6 +297,7 @@ class PennyLaneCompiled(CompiledCircuit):
         self._device = qml.device(
             config.device_name,
             wires=circuit.n_qubits,
+            **({"seed": rng} if rng is not None else {}),
         )
         self._pauli_observables = [_observable_to_pennylane(o) for o in observables]
 
@@ -309,8 +329,10 @@ class PennyLaneCompiled(CompiledCircuit):
         # that only need expvals.
         self._zsp_qnode = None
         self._probs_qnode = None
+        self._counts_qnodes: dict[tuple[str, ...], object] = {}
         self._state_qnode = None
         self._jac_qnodes = None
+        self._records_qnode = None
 
     def run(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
         """Evaluate the circuit and return one expectation value per observable.
@@ -327,6 +349,7 @@ class PennyLaneCompiled(CompiledCircuit):
         Returns:
             The expectation values, one for each observable.
         """
+        self._refuse_measured("expectations")
         weights_np = np.asarray(weights, dtype=np.float64)
         inputs_np = np.asarray(inputs, dtype=np.float64)
         if self._can_broadcast(weights_np, inputs_np):
@@ -450,6 +473,7 @@ class PennyLaneCompiled(CompiledCircuit):
         Returns:
             The probabilities, of shape `(2**n_qubits,)`.
         """
+        self._refuse_measured("probabilities")
         if self._probs_qnode is None:
             ir = self._circuit
             wires = list(range(ir.n_qubits))
@@ -469,6 +493,120 @@ class PennyLaneCompiled(CompiledCircuit):
             np.asarray(inputs, dtype=np.float64),
         )
         return np.asarray(probs, dtype=np.float64)
+
+    def _refuse_measured(self, what: str) -> None:
+        """Raise if the circuit has `Measure` gates, whose bits only `records()`
+        returns."""
+        if any(gate.name == "Measure" for gate in self._circuit.gates):
+            raise ValueError(
+                f"a circuit with Measure gates returns the bits of each shot with "
+                f"records(), not {what}"
+            )
+
+    def records(self, weights: np.ndarray, inputs: np.ndarray) -> np.ndarray:
+        """Run the circuit and return the classical bits that its `Measure` gates
+        wrote in each shot.
+
+        Each `Measure` is a mid-circuit measurement, `qml.measure`, which also
+        resets the qubit to |0> when its data asks for it; the shots run one at a
+        time (`mcm_method="one-shot"`), so the bits of one shot come from one run.
+
+        Args:
+            weights (np.ndarray): The parameter vector, which must be 1-D.
+            inputs (np.ndarray): The input features of one sample, which must be 1-D.
+
+        Returns:
+            The bits, of shape `(shots, n_bits)`, as integers 0 and 1: column `k` is
+                classical bit `k`.
+
+        Raises:
+            ValueError: If the configuration has `shots=None`, the circuit has no
+                `Measure`, or a bit below the highest one is not written.
+        """
+        if self._shots is None:
+            raise ValueError("records() needs shots, got shots=None")
+        measures = [g for g in self._circuit.gates if g.name == "Measure"]
+        if not measures:
+            raise ValueError("records() needs a circuit with Measure gates")
+        n_bits = 1 + max(g.data[0] for g in measures)
+        missing = sorted(set(range(n_bits)) - {g.data[0] for g in measures})
+        if missing:
+            raise ValueError(
+                f"records() returns bits 0 to {n_bits - 1}, and no Measure writes "
+                f"bit {missing[0]}"
+            )
+        if self._records_qnode is None:
+            ir = self._circuit
+
+            @qml.qnode(self._device, interface="auto", mcm_method="one-shot")
+            def records_qnode(weights, inputs):
+                bits = {}
+                for gate in ir.gates:
+                    if gate.name == "Measure":
+                        reset = len(gate.data) > 1 and bool(gate.data[1])
+                        bits[gate.data[0]] = qml.measure(gate.qubits[0], reset=reset)
+                    else:
+                        _apply_gate(gate, weights, inputs)
+                return [qml.sample(bits[k]) for k in range(n_bits)]
+
+            self._records_qnode = qml.set_shots(records_qnode, shots=self._shots)
+        out = self._records_qnode(
+            np.asarray(weights, dtype=np.float64), np.asarray(inputs, dtype=np.float64)
+        )
+        columns = [np.asarray(c, dtype=np.int64).reshape(-1) for c in out]
+        return np.stack(columns, axis=1).astype(np.uint8)
+
+    def sample(
+        self,
+        weights: np.ndarray,
+        inputs: np.ndarray,
+        basis: tuple[str, ...] | None = None,
+    ) -> dict[str, int]:
+        """Measure one sample and return the histogram, from `qml.counts`.
+
+        A qnode for each basis is built on first use and then cached. It appends
+        the basis rotations to the gates of the circuit and counts all qubits.
+
+        Args:
+            weights (np.ndarray): The parameter vector (1-D).
+            inputs (np.ndarray): The input features of one sample (1-D).
+            basis (tuple[str, ...] | None): One letter of `X`, `Y`, `Z` or `I` for
+                each qubit. `None` measures every qubit in `Z`. Default: `None`.
+
+        Returns:
+            counts (dict[str, int]): The number of shots for each measured
+                bitstring. The leftmost character of each key is qubit `0`.
+
+        Raises:
+            ValueError: If the configuration has `shots=None`, because a histogram
+                is made of shots.
+        """
+        self._refuse_measured("a histogram")
+        if self._shots is None:
+            raise ValueError(
+                "sample() needs shots, got shots=None: a histogram is made of "
+                "shots. Use probabilities() for the exact distribution."
+            )
+        n = self._circuit.n_qubits
+        basis = basis or ("Z",) * n
+        if basis not in self._counts_qnodes:
+            ir = self._circuit
+            rotations = _sampling.rotation_gates(basis)
+
+            @qml.qnode(self._device, interface="auto")
+            def counts_qnode(weights, inputs):
+                for gate in ir.gates:
+                    _apply_gate(gate, weights, inputs)
+                for name, qubit in rotations:
+                    _apply_gate(Gate(name, (qubit,)), weights, inputs)
+                return qml.counts(wires=list(range(n)))
+
+            self._counts_qnodes[basis] = qml.set_shots(counts_qnode, shots=self._shots)
+        counts = self._counts_qnodes[basis](
+            np.asarray(weights, dtype=np.float64),
+            np.asarray(inputs, dtype=np.float64),
+        )
+        return {str(key): int(value) for key, value in counts.items()}
 
     def statevector(
         self, weights: np.ndarray, inputs: np.ndarray, initial_state=None
@@ -646,6 +784,89 @@ class PennyLaneCompiled(CompiledCircuit):
         return qnodes
 
 
+class PennyLaneMixedCompiled(PennyLaneCompiled):
+    """A circuit prepared for PennyLane's mixed-state simulator, `"default.mixed"`.
+
+    It adds `density_matrix()`, which can start from a given density matrix, so a
+    reservoir with the input reset carries its state from step to step in one pass.
+    This class is internal: `PennyLaneBackend.compile()` builds it for the device
+    `"default.mixed"`.
+    """
+
+    _density_qnode = None
+
+    def density_matrix(
+        self, weights: np.ndarray, inputs: np.ndarray, initial_state=None
+    ) -> np.ndarray:
+        """Return the density matrix after the circuit, computed with `qml.density_matrix`.
+
+        Qubit `0` is the most significant bit of the row and column indices.
+        `initial_state` is loaded with `qml.QubitDensityMatrix` at the start of the
+        circuit. A 2-D `inputs` batch is evaluated in a loop.
+
+        Args:
+            weights (np.ndarray): The parameter vector (1-D).
+            inputs (np.ndarray): The input features: 1-D for one sample, or 2-D
+                with a leading batch axis.
+            initial_state (np.ndarray | None): The density matrix to start from
+                instead of `|0…0⟩⟨0…0|`, or one for each row of a batch.
+                Default: `None`.
+
+        Returns:
+            The density matrix, of shape `(2**n_qubits, 2**n_qubits)`, or
+                `(B, 2**n_qubits, 2**n_qubits)` for a batch.
+
+        Raises:
+            NotImplementedError: If the configuration sets a finite number of
+                `shots`.
+            ValueError: If `initial_state` has the wrong shape, is not Hermitian,
+                or its trace is not 1.
+        """
+        if self._shots is not None:
+            raise NotImplementedError(
+                "density_matrix() requires analytic mode (shots=None); "
+                "qml.density_matrix() is undefined under finite shots."
+            )
+        weights = np.asarray(weights, dtype=np.float64)
+        inputs = np.asarray(inputs, dtype=np.float64)
+        n = self._circuit.n_qubits
+        if self._density_qnode is None:
+            self._density_qnode = self._build_density_qnode()
+        if weights.ndim == 1 and inputs.ndim == 2:
+            batch = inputs.shape[0]
+            init = (
+                None
+                if initial_state is None
+                else _validate_density(initial_state, n, batch)
+            )
+            return np.stack(
+                [
+                    self._density_one(weights, row, None if init is None else init[i])
+                    for i, row in enumerate(inputs)
+                ]
+            )
+        init = None if initial_state is None else _validate_density(initial_state, n)
+        return self._density_one(weights, inputs, init)
+
+    def _build_density_qnode(self):
+        ir = self._circuit
+        wires = list(range(ir.n_qubits))
+
+        @qml.qnode(self._device, interface="auto")
+        def density_qnode(weights, inputs, init):
+            if init is not None:
+                qml.QubitDensityMatrix(init, wires=wires)
+            for gate in ir.gates:
+                _apply_gate(gate, weights, inputs)
+            return qml.density_matrix(wires=wires)
+
+        return density_qnode
+
+    def _density_one(self, weights, inputs, init) -> np.ndarray:
+        rho = self._density_qnode(weights, inputs, init)
+        return np.asarray(rho, dtype=np.complex128)
+
+
 class PennyLaneBackend:
     """The provider for PennyLane devices. It is registered as `"pennylane"`.
 
@@ -677,21 +898,32 @@ class PennyLaneBackend:
             )
         self.name = name
         self.config = config or PennyLaneConfig()
+        self._rng = (
+            None if self.config.seed is None else np.random.default_rng(self.config.seed)
+        )
 
     @property
     def capabilities(self) -> Capabilities:
         """What this backend supports.
 
-        It runs every gate, evaluates a batch of inputs in one call, can sample a
-        finite number of shots, and has no limit on the number of qubits. It also
-        provides the two features that Iterative Quantum Amplitude Estimation
+        It runs every gate, a `Channel` on `"default.mixed"`, and a `Measure` in the
+        middle of a circuit on `"default.qubit"` with shots (see `records()`); it
+        evaluates a batch of inputs in one call, can sample a finite number of
+        shots, and has no limit on the number of qubits. It also provides the two
+        features that Iterative Quantum Amplitude Estimation
         (IQAE) needs: the dense unitary of a callable oracle, through
         `qml.matrix`, and sampling of the ancilla qubit by the provider, for
         `shot_mode="provider"`. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
+        mixed = self.config.device_name == "default.mixed"
+        measure = (
+            self.config.device_name == "default.qubit" and self.config.shots is not None
+        )
         return Capabilities(
-            supported_gates=ALL_GATES,
+            supported_gates=ALL_GATES
+            | ({"Channel"} if mixed else set())
+            | ({"Measure"} if measure else set()),
             # Native parameter broadcasting in `run` / `run_torch` when
             # weights are 1-D and inputs are 2-D. Other shapes still loop.
             supports_batching=True,
@@ -720,6 +952,12 @@ class PennyLaneBackend:
             observables (Sequence[Observable]): The observables to measure.
 
         Returns:
-            The prepared circuit, as a `PennyLaneCompiled` object.
+            The prepared circuit: a `PennyLaneCompiled`, or for `"default.mixed"` a
+                `PennyLaneMixedCompiled`, which also gives `density_matrix()`.
         """
-        return PennyLaneCompiled(circuit, observables, self.config)
+        compiled = (
+            PennyLaneMixedCompiled
+            if self.config.device_name == "default.mixed"
+            else PennyLaneCompiled
+        )
+        return compiled(circuit, observables, self.config, self._rng)

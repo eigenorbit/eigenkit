@@ -152,6 +152,7 @@ them. This includes `train_losses_` on `HQNC`, `HQNR`, `RecurrentHQNC`,
 | `QSVC`, `QSVR` | The bundle holds the quantum kernel, the state of the scikit-learn SVM and `X_train`. |
 | `CustomQuantumClassifier`, `CustomQuantumRegressor` | The blocks in `circuit_spec` must be serialisable. |
 | `QuantumTimeSeriesClassifier`, `QuantumTimeSeriesRegressor` | The bundle holds the wrapper and the state of the inner estimator. |
+| `QuantumReservoirClassifier`, `QuantumReservoirRegressor` | The bundle holds the drawn blocks, the frozen weights, the readout, `start_state` and the input range of `scale_inputs`. It also holds the last state of each training sequence, which `continue_series` starts from. The ridge readout is saved as its coefficients. A `readout=` estimator and the logistic readout are saved as joblib bytes. A loaded model sets `run_record_` at its next `fit` or `predict` call. |
 | `GenericClassifier`, `GenericRegressor` | You must pass the architecture yourself when you load. See below. |
 
 A `QSVC` or `QSVR` built with `kernel=QuantumKernel(...)` stores that kernel in
@@ -266,7 +267,7 @@ The output files are named as follows:
 | Model type | Filename pattern |
 |------------|------------------|
 | An eigenkit estimator (`BaseQuantumEstimator`) | `{ModelName}_seed{N}.eigenkit` |
-| A built-in scikit-learn estimator (`sklearn.*`) | `{ModelName}_seed{N}.joblib` |
+| A built-in scikit-learn estimator (`sklearn.*`), or an estimator of `eigenkit.benchmark` | `{ModelName}_seed{N}.joblib` |
 
 `ModelName` is the benchmark key. When two models have the same class name, they get
 an index (`SVC_0`, `SVC_1`). Pass `models` as a dictionary to choose the benchmark

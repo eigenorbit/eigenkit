@@ -217,6 +217,102 @@ These papers cover hybrid quantum neural networks (HQNN).
   Computing and Extreme Learning Machines*, Adv. Quantum Technol. (2021),
   [arXiv:2102.11831](https://arxiv.org/abs/2102.11831). It explains why dissipation, and
   not unitarity, is what gives a reservoir a memory that can be used.
+- **Capacity of a dynamical system.** J. Dambre, D. Verstraeten, B. Schrauwen,
+  S. Massar, *Information Processing Capacity of Dynamical Systems*, Sci. Rep. 2, 514
+  (2012), [doi:10.1038/srep00514](https://doi.org/10.1038/srep00514). The library takes the
+  definition of the information processing capacity and the degree threshold of its
+  Supplement for `information_processing_capacity`.
+- **Benchmarks for reservoirs.** C. Wringe, M. Trefzer, S. Stepney, *Reservoir Computing
+  Benchmarks: A Tutorial Review and Critique*, Int. J. Parallel Emergent Distrib. Syst.
+  40 (2025), 313-351, [arXiv:2405.06561](https://arxiv.org/abs/2405.06561). The library
+  takes the NARMA recursion, the Mackey-Glass and memory tasks and the normalised error
+  `nrmse` from it. Its Sect. 5.7 uses the Santa Fe laser series as a benchmark.
+- **The NARMA-10 task.** A. F. Atiya, A. G. Parlos, *New results on recurrent network
+  training: unifying the algorithms and accelerating convergence*, IEEE Trans. Neural
+  Networks 11 (2000), 697-709, [doi:10.1109/72.846741](https://doi.org/10.1109/72.846741).
+  `generate_narma(input_range=(0, 0.5))` gives its NARMA-10.
+- **Reservoirs in the NISQ era.** L. Domingo, G. Carlo, F. Borondo, *Optimal quantum
+  reservoir computing for the noisy intermediate-scale quantum era*, Phys. Rev. E 106
+  (2022), [arXiv:2205.10107](https://arxiv.org/abs/2205.10107). The one-step Trotter
+  preset `"ising_one_step"` of `RandomHamiltonian` follows it.
+- **Noise as a resource.** L. Domingo, G. Carlo, F. Borondo, *Taking advantage of noise
+  in quantum reservoir computing*, Sci. Rep. 13 (2023),
+  [arXiv:2301.06814](https://arxiv.org/abs/2301.06814). The `lih_ground_states` dataset
+  follows its setting.
+- **Krylov complexity of a reservoir.** L. Domingo, F. Borondo, G. Scialchi,
+  A. J. Roncaglia, G. G. Carlo, D. A. Wisniacki, *Quantum reservoir complexity by the
+  Krylov evolution approach*, Phys. Rev. A 110 (2024),
+  [arXiv:2310.00790](https://arxiv.org/abs/2310.00790). It defines the quantity that
+  `krylov_complexity` computes.
+- **Noise channels and a Hamiltonian preset.** L. Domingo, *Classical and
+  quantum reservoir computing: development and applications in machine learning*
+  (2023), [arXiv:2310.07455](https://arxiv.org/abs/2310.07455). The library takes the
+  Kraus forms of the channels of `Noise(convention="kraus")`, the `"ising"` preset of
+  `RandomHamiltonian` and the definition of `direction_accuracy` from it.
+- **Diagnosing reservoirs.** L. Domingo, O. Balló-Gimbernat, F. Vilariño, *Diagnosing
+  Quantum Reservoirs at Scale Based on Expressivity and Coverage* (2026),
+  [arXiv:2607.09445](https://arxiv.org/abs/2607.09445). The library takes the
+  order-statistics score, the effective rank, the family `RandomGraphPhases`, and the
+  random Fourier series of `generate_fourier_series` and
+  `generate_narma(fourier_copies=...)` from it.
+- **Expressibility.** S. Sim, P. D. Johnson, A. Aspuru-Guzik, *Expressibility and
+  Entangling Capability of Parameterized Quantum Circuits for Hybrid Quantum-Classical
+  Algorithms*, Adv. Quantum Technol. 2 (2019),
+  [arXiv:1905.10876](https://arxiv.org/abs/1905.10876). It defines the divergence
+  that `kl_expressibility` computes.
+- **Random circuits and Lorenz curves.** R. O. Vallejos, F. de Melo, G. G. Carlo, *The principle of
+  majorization: application to random quantum circuits*, Phys. Rev. A 104 (2021),
+  [arXiv:2102.09999](https://arxiv.org/abs/2102.09999). The library takes the circuit
+  presets G1, G2, G3 and MG of `RandomGates`, the diagonal families D2, D3 and Dn of
+  `RandomPhases`, and the fluctuation measure of `majorization` from it.
+- **Level spacings.** Y. Y. Atas, E. Bogomolny, O. Giraud, G. Roux, *Distribution of the
+  Ratio of Consecutive Level Spacings in Random Matrix Ensembles*, Phys. Rev. Lett. 110
+  (2013), [arXiv:1212.5611](https://arxiv.org/abs/1212.5611). `level_spacing_ratio` uses
+  its ratio and its reference values.
+- **Resolvable capacity under sampling noise.** F. Hu, G. Angelatos, S. A. Khan,
+  M. Vives, E. Türeci, L. Bello, G. E. Rowlands, G. J. Ribeill, H. E. Türeci,
+  *Tackling Sampling Noise in Physical Systems for Machine Learning Applications:
+  Fundamental Limits and Eigentasks*, Phys. Rev. X 13 (2023),
+  [arXiv:2307.16083](https://arxiv.org/abs/2307.16083). `effective_rank(features,
+  shots=...)` returns its resolvable capacity.
+- **Fourier view of extreme learning machines.** W. Xiong, G. Facelli, M. Sahebi,
+  O. Agnel, T. Chotibut, S. Thanasilp, Z. Holmes, *On Fundamental Aspects of Quantum
+  Extreme Learning Machines*, Quantum Mach. Intell. 7 (2025),
+  [arXiv:2312.15124](https://arxiv.org/abs/2312.15124). The library takes the Fourier
+  energy of `fourier_energy` and the random-rotation reservoir `RandomRotations` from it.
+- **Exponential data encoding.** S. Shin, Y. S. Teo, H. Jeong, *Exponential Data
+  Encoding for Quantum Supervised Learning*, Phys. Rev. A 107 (2023),
+  [arXiv:2206.12105](https://arxiv.org/abs/2206.12105). It gives the frequencies of the
+  copies of `ExponentialEncoding`.
+- **Quenched feature maps.** A. Simen et al., *Quenched Quantum Feature Maps* (2025),
+  [arXiv:2508.20975](https://arxiv.org/abs/2508.20975). `FieldEncoding` with `axis="Z"`
+  and an `"X"` term is its feature map.
+- **Next-generation reservoir computing.** D. J. Gauthier, E. Bollt, A. Griffith,
+  W. A. S. Barbosa, *Next generation reservoir computing*, Nat. Commun. 12 (2021),
+  [arXiv:2106.07688](https://arxiv.org/abs/2106.07688). `generate_lorenz63` follows its
+  Lorenz-63 setting.
+- **Containment of window reservoirs.** W. Xia, S. Cao, X. Qiu, X. Li, *Quantum Magic and
+  Non-Commutativity as Computational Resources in Quantum Reservoir Computing* (2026),
+  [arXiv:2607.12035](https://arxiv.org/abs/2607.12035). `ContainmentKernelRegressor`
+  uses the kernel of its Theorem 2.
+- **Fair classical baselines.** T. Pandey, *When Classical Baselines Are Tuned as
+  Carefully as the Quantum Model, Does Quantum Reservoir Computing Still Win?* (2026),
+  [arXiv:2607.09905](https://arxiv.org/abs/2607.09905). `BenchmarkResult.bootstrap_interval`
+  follows its Sect. 4.2.
+- **Sequence benchmarks.** Y. Bendi-Ouis, R. de Coudenhove, X. Hinaut, *CogScale:
+  Scalable Benchmark for Sequence Processing* (2026),
+  [arXiv:2605.19758](https://arxiv.org/abs/2605.19758). The LSTM and transformer
+  baselines of `sequence_baseline` follow its Sect. 4.
+- **Native gates for random unitaries.** B. Kraus, J. I. Cirac, *Optimal creation of
+  entanglement using a two-qubit gate*, Phys. Rev. A 63 (2001),
+  [arXiv:quant-ph/0011050](https://arxiv.org/abs/quant-ph/0011050); F. Vatan, C. Williams,
+  *Optimal quantum circuits for general two-qubit gates*, Phys. Rev. A 69 (2004),
+  [arXiv:quant-ph/0308006](https://arxiv.org/abs/quant-ph/0308006); J. Welch,
+  D. Greenbaum, S. Mostame, A. Aspuru-Guzik, *Efficient quantum circuits for diagonal
+  unitaries without ancillas*, New J. Phys. 16 (2014),
+  [arXiv:1306.3991](https://arxiv.org/abs/1306.3991). The first two give the
+  decomposition of a two-qubit unitary into native gates, and the third the
+  Walsh-function circuit of a diagonal unitary.
 
 ## Orthogonal networks
 

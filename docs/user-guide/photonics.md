@@ -315,8 +315,8 @@ These items are planned, in no fixed order:
 - `run`, `expectation` and `PhotonicCircuit` will accept a leading batch axis.
 - The Perceval circuit will be built once, with symbolic `pcvl.P` parameters that are
   bound at each call, in place of being rebuilt at every call.
-- Photonic reservoirs will get a quantum memory (an analogue of `Carry`), which needs
-  Fock states to be injected between time steps.
+- Photonic reservoirs will get a quantum memory (an analogue of `Rolling`), which
+  needs Fock states to be injected between time steps.
 - `QuandelaCloudBackend` will move off `RemoteProcessor` and `RemoteJob`, which
   Perceval 1.3 keeps under `perceval.runtime.legacy` (they are still re-exported as
   `pcvl.*`).

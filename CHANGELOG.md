@@ -2,6 +2,31 @@
 
 <!-- version list -->
 
+## v1.4.0-rc.2 (2026-12-01)
+
+### Features
+
+- Name the provider and list alternatives for unsupported gates
+  ([#85](https://github.com/eigenorbit/eigenkit/pull/85),
+  [`d4d9dbe`](https://github.com/eigenorbit/eigenkit/commit/d4d9dbe63ffca7a871d68474c6fa71ae93a92aa7))
+
+- **reservoir**: Quantum reservoir computing with weak readout, device runs and channel diagnostics
+  ([#83](https://github.com/eigenorbit/eigenkit/pull/83),
+  [`44681ce`](https://github.com/eigenorbit/eigenkit/commit/44681ce2aef1b95f3e29a660d23200d55241dd6a))
+
+### Continuous Integration
+
+- **release**: Add first-time contributors and the compare link to the release notes
+  ([#82](https://github.com/eigenorbit/eigenkit/pull/82),
+  [`0c1e70c`](https://github.com/eigenorbit/eigenkit/commit/0c1e70cb091c58acfa158e2d7ee2a971b10efdba))
+
+### Chores
+
+- **deps**: Bump ruff, jax, cudaq, import-linter, setup-uv and python-coverage-comment-action
+  ([#81](https://github.com/eigenorbit/eigenkit/pull/81),
+  [`2925765`](https://github.com/eigenorbit/eigenkit/commit/29257650b203e264ff98f1ada068fd83b57d8371))
+
+
 ## v1.4.0-rc.1 (2026-11-24)
 
 ### Features

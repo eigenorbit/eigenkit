@@ -404,6 +404,7 @@ class QuantumKernel:
         validate_circuit(
             without_barriers(self._kernel_spec, self._provider.capabilities),
             self._provider.capabilities,
+            provider_name=getattr(self._provider, "name", None),
         )
 
         self._inversion: Circuit | None = None

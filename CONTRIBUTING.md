@@ -190,6 +190,12 @@ Every pull request to `main` runs three workflows:
   without `pytest.importorskip` errors there. `ci` skips a pull request
   that changes only Markdown files and `docs/`.
 
+The workflows pin every action to a full commit SHA, with the version
+in a comment (`uses: actions/checkout@<sha>  # v7.0.1`), and every
+checkout sets `persist-credentials: false`. `tests/test_workflows.py`
+fails when a workflow breaks either rule. Dependabot opens the pull
+requests that move a SHA to a newer version.
+
 Any finding of a docs checker fails the PR. The ones extension work
 most often trips:
 

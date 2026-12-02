@@ -42,6 +42,12 @@ def notes(tmp_path_factory):
     author = git.Actor("Tester", "tester@example.com")
     when = datetime(2026, 1, 1, tzinfo=UTC)
     with git.Repo.init(root) as repo:
+        # An annotated tag needs an identity, and a runner has none. The settings
+        # of the machine (a signing key, for example) must not reach this history.
+        with repo.config_writer() as config:
+            config.set_value("user", "name", author.name)
+            config.set_value("user", "email", author.email)
+            config.set_value("tag", "gpgsign", "false")
         for message, tag in HISTORY:
             when += timedelta(hours=1)
             (root / "file").write_text(message)

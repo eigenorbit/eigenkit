@@ -37,6 +37,30 @@ _This release is published under the MIT License._
 %}{%  set releases = context.history.released.values() | list
 %}{%  set curr_release_index = releases.index(release)
 %}{#
+      # A full release gathers the changes of its release candidates. Its own commits
+      # are only those after the last candidate, because semantic-release cuts a
+      # release at every tag. `prev_index` ends on the last full release, which the
+      # link below compares with.
+#}{%  set gathered = namespace(elements={}, prev_index=curr_release_index + 1, open=true)
+%}{%  for type_, commits in release["elements"].items()
+%}{%    set _ = gathered.elements.update({type_: commits | list})
+%}{%  endfor
+%}{%  if not release.version.is_prerelease
+%}{%    for candidate in releases[curr_release_index + 1:]
+%}{%      if gathered.open and candidate.version.is_prerelease
+%}{%        for type_, commits in candidate["elements"].items()
+%}{%          set _ = gathered.elements.update(
+                {type_: gathered.elements.get(type_, []) + (commits | list)}
+              )
+%}{%        endfor
+%}{%        set gathered.prev_index = gathered.prev_index + 1
+%}{%      else
+%}{%        set gathered.open = false
+%}{%      endif
+%}{%    endfor
+%}{%  endif
+%}{%  set release_elements = gathered.elements
+%}{#
 #}{%  if mask_initial_release and curr_release_index == releases | length - 1
 %}{#    # On a first release, generate our special message
 #}{%    include ".components/first_release.md.j2"
@@ -44,7 +68,7 @@ _This release is published under the MIT License._
 %}{#    # Not the first release so generate notes normally
 #}{%    include ".components/versioned_changes.md.j2"
 -%}{#
-#}{%    set prev_release_index = curr_release_index + 1
+#}{%    set prev_release_index = gathered.prev_index
 %}{#
 #}{%    if 'compare_url' is filter and prev_release_index < releases | length
 %}{%      set prev_version_tag = releases[prev_release_index].version.as_tag()

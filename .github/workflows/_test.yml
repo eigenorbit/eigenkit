@@ -57,15 +57,17 @@ jobs:
 
     steps:
       - name: Check-out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0  # no floating major tag since v10
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
           enable-cache: true
           # Keep only wheels built from source; the downloaded ones (torch with
@@ -121,7 +123,7 @@ jobs:
         # py-cov-action's downstream job runs `coverage json` against the
         # SQLite `.coverage` file, so that's what we ship — not coverage.xml.
         if: ${{ inputs.coverage && matrix.python-version == '3.13' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
           name: coverage-data
           path: .coverage

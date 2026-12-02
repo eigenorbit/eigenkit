@@ -89,7 +89,7 @@
 | src/eigenkit/photonics/\_\_init\_\_.py                 |       10 |        0 |        2 |        0 |    100% |           |
 | src/eigenkit/photonics/backends/\_\_init\_\_.py        |        2 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/photonics/backends/perceval\_backend.py   |       73 |        3 |       18 |        2 |     95% |104-105, 239 |
-| src/eigenkit/photonics/backends/perceval\_remote.py    |      182 |       10 |       40 |        1 |     95% |51-55, 142, 368-372 |
+| src/eigenkit/photonics/backends/perceval\_remote.py    |      229 |       10 |       54 |        1 |     96% |53-57, 144, 396-400 |
 | src/eigenkit/photonics/executor.py                     |       22 |        1 |        4 |        2 |     88% |142-\>149, 144 |
 | src/eigenkit/photonics/gradients.py                    |       99 |        5 |       40 |        4 |     94% |92, 102, 134-135, 202 |
 | src/eigenkit/photonics/ir.py                           |       70 |        0 |       22 |        0 |    100% |           |
@@ -142,7 +142,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **18000** |  **788** | **6322** |  **511** | **94%** |           |
+| **TOTAL**                                              | **18047** |  **788** | **6336** |  **511** | **94%** |           |
 
 
 ## Setup coverage badge

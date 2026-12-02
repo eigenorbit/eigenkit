@@ -499,7 +499,7 @@ def test_run_batch_cancels_its_job_on_ctrl_c(monkeypatch):
 
 
 def test_run_batch_names_the_rows_with_no_surviving_shot(monkeypatch):
-    import perceval as pcvl
+    pcvl = pytest.importorskip("perceval")
 
     def respond(body):
         answer = json.loads(_numbered_counts(body)["results"])

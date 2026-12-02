@@ -445,6 +445,22 @@ def test_run_batch_reads_a_result_recorded_from_the_service(monkeypatch):
         assert dist == pytest.approx({state: n / 200 for state, n in counts.items()})
 
 
+def test_run_batch_reads_a_result_that_is_not_a_list(monkeypatch):
+    # The shape of `quandela_result_single.json`: one result, with no list around it.
+    recorded = json.loads((FIXTURES / "quandela_result_single.json").read_text())
+    _connect_to(monkeypatch, _FakeCloud(respond=lambda body: recorded))
+    (dist,) = _batch(ROWS[:1])
+    (counts,) = cloud_job_counts(recorded, 4)
+    assert dist == pytest.approx({state: n / 1000 for state, n in counts.items()})
+
+
+def test_run_batch_refuses_a_job_with_the_wrong_number_of_results(monkeypatch):
+    recorded = json.loads((FIXTURES / "quandela_result_batch.json").read_text())
+    _connect_to(monkeypatch, _FakeCloud(respond=lambda body: recorded))
+    with pytest.raises(RuntimeError, match="3 results for 5 rows"):
+        _batch()
+
+
 def test_run_batch_splits_the_rows_that_one_job_cannot_take(cloud):
     dists = _batch(max_rows_per_job=2)
     assert [len(body["payload"]["iterator"]) for body in cloud.bodies] == [2, 2, 1]
@@ -596,7 +612,8 @@ def test_quandela_cloud_live():
 
 @pytest.mark.qpu
 def test_quandela_cloud_batch_live():
-    # Skipped like the live test above. It sends one job with five rows.
+    # Skipped like the live test above. It sends one job with five rows, and one job
+    # with a single row, because the service may answer the two in different shapes.
     pytest.importorskip("perceval")
     try:
         token = _resolve_token(None)
@@ -606,12 +623,15 @@ def test_quandela_cloud_batch_live():
 
     platform = os.environ.get("QUANDELA_PLATFORM", "sim:slos")
     backend = QuandelaCloudBackend(platform, token=token, shots=20000)
+    compiled = backend.compile(RESERVOIR)
     with pytest.warns(CostWarning):
-        sampled = backend.compile(RESERVOIR).run_batch(RESERVOIR_WEIGHTS, ROWS)
+        sampled = compiled.run_batch(RESERVOIR_WEIGHTS, ROWS)
+    sampled += compiled.run_batch(RESERVOIR_WEIGHTS, ROWS[:1])
 
-    assert len(sampled) == len(ROWS)
+    rows = [*ROWS, ROWS[0]]
+    assert len(sampled) == len(rows)
     local = PercevalBackend().compile(RESERVOIR)
-    for row, dist in zip(ROWS, sampled, strict=True):
+    for row, dist in zip(rows, sampled, strict=True):
         assert abs(sum(dist.values()) - 1.0) < 1e-6
         assert all(sum(state) == RESERVOIR.n_photons for state in dist)
         if platform == "sim:slos":  # a noiseless simulator: only shot noise is left

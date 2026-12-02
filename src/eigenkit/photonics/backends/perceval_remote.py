@@ -548,15 +548,23 @@ class RemoteCompiled:
         limit = self._backend.max_rows_per_job
         counts = []
         for start in range(0, len(rows), limit):
-            handle = self._submit_batch(weights, rows[start : start + limit], len(rows))
+            chunk = rows[start : start + limit]
+            handle = self._submit_batch(weights, chunk, len(rows))
             try:
-                entries = handle._wait()["results_list"]
+                result = handle._wait()
             except BaseException:
                 # As in `run`: the caller never sees this handle, so cancel the paid
                 # job here. A failed cancel must not hide the original error.
                 with contextlib.suppress(Exception):
                     handle.cancel()
                 raise
+            # As in `cloud_job_counts`: a result with no list holds one run.
+            entries = result.get("results_list", [result])
+            if len(entries) != len(chunk):
+                raise RuntimeError(
+                    f"Quandela Cloud job {handle._job.id} returned {len(entries)} "
+                    f"results for {len(chunk)} rows"
+                )
             counts += [entry["results"] for entry in entries]
         empty = [row for row, count in enumerate(counts) if sum(count.values()) == 0]
         if empty:

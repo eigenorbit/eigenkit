@@ -243,6 +243,28 @@ fails, or if the post-selection on the number of detected photons
 and the live test marked `qpu` in `tests/photonics/test_quandela_cloud.py`, which you
 run with `pytest -m qpu` and a token set.
 
+A photonic reservoir sends all its time steps as **one** job, in place of one job for
+each step:
+
+```python
+from eigenkit.photonics.reservoir import run_photonic_reservoir
+
+backend = QuandelaCloudBackend("sim:slos", shots=2000)
+states = run_photonic_reservoir(spec, weights, sequences, executor=backend)
+```
+
+`run_photonic_reservoir` calls the method `run_batch(weights, rows)` of the compiled
+circuit, and the job samples the circuit once for each row. You can call `run_batch`
+directly: it returns one distribution for each row, in the order of the rows. The
+`CostWarning` is issued once for the batch. If the wait ends in a timeout or with
+Ctrl-C, the job is cancelled, as in `run`.
+
+One job takes at most `max_rows_per_job` rows. A longer batch goes in several jobs,
+one after another. The default is 500 rows on `"sim:slos"`, and 16 rows on the other
+platforms, where a row takes about 20 seconds. A job then ends in about five minutes,
+well inside `poll_timeout_seconds`. Set `max_rows_per_job` on the backend to change
+the limit.
+
 ## Running through the EigenOrbit Router
 
 A photonic circuit can also reach Quandela Cloud through the
@@ -264,8 +286,9 @@ states = run_photonic_reservoir(spec, weights, sequences, executor=router)
 The reservoir sends all its time steps in **one** call, because the compiled circuit of
 this executor has a method `run_batch(weights, rows)`. The executor sends them as one
 job, or as a few jobs when the device limits the rows of a job.
-`run_photonic_reservoir` calls `run_batch` once when an executor offers it, and calls
-`run` for each step when it does not, as with the local `PercevalBackend`. The results are sampled, so gradients are not
+`run_photonic_reservoir` calls `run_batch` once when an executor offers it, as
+`QuandelaCloudBackend` also does, and calls `run` for each step when it does not, as
+with the local `PercevalBackend`. The results are sampled, so gradients are not
 available, as on Quandela Cloud.
 
 Two functions support services that submit jobs for their users, as the Router does.

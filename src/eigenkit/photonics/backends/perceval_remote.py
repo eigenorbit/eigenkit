@@ -16,6 +16,8 @@ The executor follows the conventions of the library for QPUs:
   handle has `.result()` and `.status()`.
 - `dry_run_info()` describes the prepared job **offline**, before anything is
   paid for.
+- `run_batch(weights, rows)` sends many input vectors as **one** job, which samples
+  the circuit once for each row.
 
 The access token comes from the `token` argument, then from `$QUANDELA_TOKEN` or
 `$PERCEVAL_TOKEN`, then from the token that Perceval itself would use
@@ -143,6 +145,47 @@ def _parametric_circuit(spec):
     return circ, angles
 
 
+def _checked_weights(spec, weights):
+    weights = np.asarray(weights, dtype=np.float64)
+    if weights.shape != (spec.n_weights,):
+        raise ValueError(
+            f"weights has shape {weights.shape} but the spec needs ({spec.n_weights},)"
+        )
+    return weights
+
+
+def _batch_job(processor, spec, weights, rows, *, shots, min_detected_photons):
+    """Prepare on `processor` the job that samples `spec` once for each row.
+
+    The job is returned unsent. The caller holds `_BUILD_LOCK` until it has sent the
+    job, because the body of the request is serialized when the job is sent.
+    """
+    import perceval as pcvl
+    from perceval.algorithm import Sampler
+
+    circuit, angles = _parametric_circuit(spec)
+    processor.set_circuit(circuit)
+    processor.min_detected_photons_filter(
+        spec.n_photons if min_detected_photons is None else min_detected_photons
+    )
+    processor.with_input(pcvl.BasicState(list(spec.input_state)))
+    sampler = Sampler(processor, max_shots_per_call=shots)
+    sampler.add_iteration_list(
+        [
+            {
+                "circuit_params": {
+                    f"a{index}": float(resolve(angle, weights, row))
+                    for index, angle in enumerate(angles)
+                },
+                "max_samples": shots,
+                "max_shots": shots,
+            }
+            for row in rows
+        ]
+    )
+    return sampler.sample_count
+
+
 def cloud_job_body(
     spec,
     weights,
@@ -189,13 +232,8 @@ def cloud_job_body(
             does not offer the `sample_count` command.
     """
     import perceval as pcvl
-    from perceval.algorithm import Sampler
 
-    weights = np.asarray(weights, dtype=np.float64)
-    if weights.shape != (spec.n_weights,):
-        raise ValueError(
-            f"weights has shape {weights.shape} but the spec needs ({spec.n_weights},)"
-        )
+    weights = _checked_weights(spec, weights)
     rows = np.asarray(inputs, dtype=np.float64)
     if rows.ndim == 1:
         rows = rows[np.newaxis, :]
@@ -208,28 +246,14 @@ def cloud_job_body(
     shots = int(shots)
     handler = _CaptureHandler(platform, platform_details)
     with _BUILD_LOCK:
-        processor = pcvl.RemoteProcessor(rpc_handler=handler)
-        circuit, angles = _parametric_circuit(spec)
-        processor.set_circuit(circuit)
-        processor.min_detected_photons_filter(
-            spec.n_photons if min_detected_photons is None else min_detected_photons
+        job = _batch_job(
+            pcvl.RemoteProcessor(rpc_handler=handler),
+            spec,
+            weights,
+            rows,
+            shots=shots,
+            min_detected_photons=min_detected_photons,
         )
-        processor.with_input(pcvl.BasicState(list(spec.input_state)))
-        sampler = Sampler(processor, max_shots_per_call=shots)
-        sampler.add_iteration_list(
-            [
-                {
-                    "circuit_params": {
-                        f"a{index}": float(resolve(angle, weights, row))
-                        for index, angle in enumerate(angles)
-                    },
-                    "max_samples": shots,
-                    "max_shots": shots,
-                }
-                for row in rows
-            ]
-        )
-        job = sampler.sample_count
         job.name = job_name
         job.execute_async(shots)
     body = handler.body
@@ -326,6 +350,10 @@ class RemoteJobHandle:
             RuntimeError: If the job ended in error or was cancelled, or if
                 post-selection discarded every shot.
         """
+        return _counts_to_distribution(self._wait()["results"], self._n_modes)
+
+    def _wait(self) -> dict:
+        """Wait until the job finishes, then return its result as Perceval reads it."""
         deadline = time.monotonic() + self._poll_timeout_seconds
         while not self._job.is_complete:
             if time.monotonic() >= deadline:
@@ -338,7 +366,7 @@ class RemoteJobHandle:
             raise RuntimeError(
                 f"Quandela Cloud job ended {self.status()}: {self._job.status.stop_message}"
             )
-        return _counts_to_distribution(self._job.get_results()["results"], self._n_modes)
+        return self._job.get_results()
 
     def cancel(self) -> None:
         """Ask Quandela Cloud to cancel the job, without waiting."""
@@ -371,17 +399,20 @@ class RemoteCompiled:
         kwargs = {"url": self._backend.url} if self._backend.url else {}
         return pcvl.RemoteProcessor(self._backend.platform, token, **kwargs)
 
-    def _prepare(self, weights, inputs):
-        import perceval as pcvl
-
-        # Built first: its checks are offline, so a bad call fails before connecting.
-        circuit = build_perceval_circuit(self._spec, weights, inputs)
+    def _connected(self):
         if self._processor is None:
             # Constructing a RemoteProcessor fetches the platform specs over the network,
             # so it is done once per handle. Reusing it is safe: each job serializes the
             # circuit into its payload when it is created.
             self._processor = self._remote_processor()
-        processor = self._processor
+        return self._processor
+
+    def _prepare(self, weights, inputs):
+        import perceval as pcvl
+
+        # Built first: its checks are offline, so a bad call fails before connecting.
+        circuit = build_perceval_circuit(self._spec, weights, inputs)
+        processor = self._connected()
         processor.set_circuit(circuit)
         mdp = self._backend.min_detected_photons
         processor.min_detected_photons_filter(
@@ -451,6 +482,90 @@ class RemoteCompiled:
             The `RemoteJobHandle` of the job, with `.result()` and `.status()`.
         """
         return self._submit(weights, inputs)
+
+    def _submit_batch(self, weights, rows, n_rows) -> RemoteJobHandle:
+        shots = int(self._backend.shots)
+        processor = self._connected()
+        if not self._warned:
+            warnings.warn(
+                f"submitting {n_rows} rows to Quandela Cloud platform "
+                f"{self._backend.platform!r} ({shots} shots each) — this may incur "
+                f"cost or quota usage",
+                CostWarning,
+                stacklevel=3,
+            )
+        with _BUILD_LOCK:
+            job = _batch_job(
+                processor,
+                self._spec,
+                weights,
+                rows,
+                shots=shots,
+                min_detected_photons=self._backend.min_detected_photons,
+            ).execute_async(shots)
+        # As in `_submit`: only a submission that went through spends the warning.
+        self._warned = True
+        return RemoteJobHandle(
+            job,
+            self._spec.n_modes,
+            poll_timeout_seconds=self._backend.poll_timeout_seconds,
+        )
+
+    def run_batch(self, weights, rows) -> list[dict]:
+        """Sample the circuit for every row of `rows`, and wait for the results.
+
+        All the rows go to the cloud as one job, which samples the circuit once for
+        each row. `run_photonic_reservoir` uses this method to send all its time
+        steps together. A batch with more rows than the `max_rows_per_job` of the
+        backend is split: its rows go in several jobs, one after another.
+
+        Args:
+            weights (np.ndarray): The 1-D weight vector, used for every row.
+            rows (np.ndarray): A 2-D array with one input vector in each row.
+
+        Returns:
+            One estimated Fock distribution `{photon_counts: probability}` for each
+                row, in the order of the rows. An empty batch gives an empty list,
+                and sends nothing.
+
+        Raises:
+            ValueError: If `weights` is not 1-D with the length that the spec
+                declares, or if `rows` is not 2-D with `n_inputs` columns. This is
+                checked before anything is submitted.
+            TimeoutError: If a job has not finished within `poll_timeout_seconds`.
+                The job is cancelled first, as in `run`, and the rows that are left
+                are not sent. The same happens on Ctrl-C.
+            RuntimeError: If a job fails, or if post-selection discards every shot
+                of some rows.
+        """
+        weights = _checked_weights(self._spec, weights)
+        rows = np.asarray(rows, dtype=np.float64)
+        if rows.ndim != 2 or rows.shape[1] != self._spec.n_inputs:
+            raise ValueError(
+                f"rows has shape {rows.shape} but the spec needs (rows, "
+                f"{self._spec.n_inputs}); run() takes one input vector"
+            )
+        limit = self._backend.max_rows_per_job
+        counts = []
+        for start in range(0, len(rows), limit):
+            handle = self._submit_batch(weights, rows[start : start + limit], len(rows))
+            try:
+                entries = handle._wait()["results_list"]
+            except BaseException:
+                # As in `run`: the caller never sees this handle, so cancel the paid
+                # job here. A failed cancel must not hide the original error.
+                with contextlib.suppress(Exception):
+                    handle.cancel()
+                raise
+            counts += [entry["results"] for entry in entries]
+        empty = [row for row, count in enumerate(counts) if sum(count.values()) == 0]
+        if empty:
+            raise RuntimeError(
+                f"no shots survived post-selection on the detected photon count in "
+                f"rows {empty[:10]} of {len(rows)}; raise shots or lower "
+                f"min_detected_photons"
+            )
+        return [_counts_to_distribution(count, self._spec.n_modes) for count in counts]
 
     def expectation(self, weights, inputs, observable) -> float:
         """Estimate an observable from one sampled run, and wait for the result.
@@ -541,6 +656,15 @@ class QuandelaCloudBackend:
             photons in the input state.
         poll_timeout_seconds (float): How long, in seconds, `run` and `result()`
             wait for a job before they raise `TimeoutError`. Default: `3600`.
+        max_rows_per_job (int | None): The largest number of rows that `run_batch`
+            sends in one job. A longer batch is sent as several jobs, one after
+            another. The default is `500` on `"sim:slos"`, where a row takes a
+            fraction of a second, and `16` on the other platforms, where a row
+            takes about 20 seconds: a job then ends within about five minutes, well
+            inside `poll_timeout_seconds`.
+
+    Raises:
+        ValueError: If `max_rows_per_job` is less than 1.
     """
 
     def __init__(
@@ -552,13 +676,21 @@ class QuandelaCloudBackend:
         url: str | None = None,
         min_detected_photons: int | None = None,
         poll_timeout_seconds: float = 3600,
+        max_rows_per_job: int | None = None,
     ) -> None:
+        if max_rows_per_job is None:
+            max_rows_per_job = 500 if platform == "sim:slos" else 16
+        if max_rows_per_job < 1:
+            raise ValueError(
+                f"max_rows_per_job must be at least 1, got {max_rows_per_job}"
+            )
         self.platform = platform
         self._token = token
         self.shots = shots
         self.url = url
         self.min_detected_photons = min_detected_photons
         self.poll_timeout_seconds = poll_timeout_seconds
+        self.max_rows_per_job = max_rows_per_job
 
     def compile(self, spec) -> RemoteCompiled:
         """Tie `spec` to this platform, offline, with no network connection or token.

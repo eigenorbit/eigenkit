@@ -16,7 +16,12 @@ _This release is published under the MIT License._            # Release Notes On
 %}{{    "\n_This release is published under the %s License._\n" | format(license_name)
 }}{%  endif
 %}{#
-#}{%  set sections_ns = namespace(elements=release["elements"], sections=[])
+   # The release notes pass `release_elements`, which adds the changes of the release
+   # candidates to a full release. The changelog has a section for every candidate,
+   # so it keeps the elements of the release itself.
+#}{%  set sections_ns = namespace(
+        elements=release_elements | default(release["elements"]), sections=[]
+      )
 %}{%  set _ = order_sections(sections_ns)
 %}{%  set commit_objects = sections_ns.sections
 %}{%  include "changes.md.j2"

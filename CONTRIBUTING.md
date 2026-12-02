@@ -275,7 +275,9 @@ first: tick **prerelease** in the run dialog. That cuts `X.Y.Z-rc.N`
 (`X.Y.ZrcN` once installed), publishes it to PyPI and skips the docs deploy. pip and uv skip
 pre-releases unless asked to, so a downstream range such as `>=1.2,<2`
 stays on the last final release. Each further rc run bumps `N`; a normal
-run turns `X.Y.Z-rc.N` into `X.Y.Z`.
+run turns `X.Y.Z-rc.N` into `X.Y.Z`. The release notes of `X.Y.Z` then
+list the changes of its candidates too, and compare it with the last
+final release; `CHANGELOG.md` keeps one section for each candidate.
 
 ### Pull request checklist
 

@@ -2,6 +2,30 @@
 
 <!-- version list -->
 
+## v1.4.0 (2026-12-02)
+
+### Features
+
+- **photonics**: Send a batch to Quandela Cloud as one job
+  ([#91](https://github.com/eigenorbit/eigenkit/pull/91),
+  [`13a153b`](https://github.com/eigenorbit/eigenkit/commit/13a153befe43674e453f353c722bcd45541bd3eb))
+
+- **qsim**: Run ControlledQubitUnitary ([#84](https://github.com/eigenorbit/eigenkit/pull/84),
+  [`b8eeb74`](https://github.com/eigenorbit/eigenkit/commit/b8eeb74e36d28bca268bc75d3adc8faa381a5883))
+
+### Continuous Integration
+
+- Pin actions to commit SHAs and scope the release token
+  ([#92](https://github.com/eigenorbit/eigenkit/pull/92),
+  [`a43afe5`](https://github.com/eigenorbit/eigenkit/commit/a43afe59a1b203c6fd45395487b10c95a4e29278))
+
+### Chores
+
+- **deps**: Bump amazon-braket-sdk, certifi, mkdocs-material and tensorcircuit-ng
+  ([#90](https://github.com/eigenorbit/eigenkit/pull/90),
+  [`c1f3067`](https://github.com/eigenorbit/eigenkit/commit/c1f3067a33ce9c30b8081d5d0ead4d6da89993a8))
+
+
 ## v1.4.0-rc.2 (2026-12-01)
 
 ### Features

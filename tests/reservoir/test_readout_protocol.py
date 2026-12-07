@@ -147,6 +147,7 @@ def _hosted_series(name, tmp_path):
     return np.r_[data["X"][:, 0], data["y"][-1]]
 
 
+@needs_reference
 @pytest.mark.slow
 @pytest.mark.parametrize(
     "dataset, name, length",

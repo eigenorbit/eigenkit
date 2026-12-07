@@ -790,7 +790,7 @@ pyproject.toml
 | IQM | lazy (`"iqm"`) | none / parameter-shift (`enable_gradients=True`) | `IQMConfig` targets IQM Resonance through iqm-client, plus IQM's noise-modelled fake backends. Counts-only hardware, so every value is reduced from bitstring histograms. The `iqm` extra. |
 | CUDA-Q | opt-in | parameter-shift | Optional `cudaq` dependency. `Sum` and `Multiply` over symbolic refs are not supported (cudaq `QuakeValue` arithmetic is restricted). |
 | Qulacs | lazy (`"qulacs"`) | adjoint | Fast C++ statevector sim. Native reverse-mode gradient via `backprop`; full gate set; the `qulacs` extra. |
-| TensorCircuit | lazy (`"tensorcircuit"`) | adjoint (`jax.jacrev`) | Tensor-network sim via tensorcircuit-ng on JAX, vectorised with `jax.vmap` and `jax.jit`-compiled. Runs `QubitUnitary` on any number of qubits. Exact contraction, so a constant factor rather than sub-exponential reach; best on reused/amortised workloads. The `tensorcircuit` extra. |
+| TensorCircuit | lazy (`"tensorcircuit"`) | adjoint (`jax.jacrev`) | Tensor-network sim via tensorcircuit-ng on JAX, vectorised with `jax.vmap` and `jax.jit`-compiled. Runs every gate but `AmplitudeEncoding`, with `QubitUnitary` and `ControlledQubitUnitary` on any number of qubits. Exact contraction, so a constant factor rather than sub-exponential reach; best on reused/amortised workloads. The `tensorcircuit` extra. |
 | qsim | lazy (`"qsim"`) | parameter-shift | Google's qsim via the `qsimcirq` Cirq bridge. **Single-precision (fp32)** — fast, ~1e-6 residual, so it does not pass a 1e-9 parity gate. Runs `QubitUnitary` on at most 6 qubits and `ControlledQubitUnitary` on at most 4 target qubits. The `qsim` extra. |
 
 Braket, Qiskit Runtime and IQM support async dispatch via

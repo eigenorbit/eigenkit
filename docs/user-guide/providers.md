@@ -298,9 +298,11 @@ reverse-mode automatic differentiation of JAX (`jax.jacrev`), exposed as the
 `jacobian` of the provider. So both the NumPy variational optimisation tools (VQE and
 QAOA through `minimize_expectation`) and the PyTorch interface use them, without the
 parameter-shift rule. The software is imported only when it is needed, so
-`import eigenkit` does not import JAX until this provider is resolved. The supported
-gates are `RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT`, `SWAP` and `QubitUnitary`, a dense
-matrix on any number of qubits.
+`import eigenkit` does not import JAX until this provider is resolved. Every gate of
+the circuit algebra is supported, with `MCX` and `MCZ` on any number of controls.
+`QubitUnitary` and `ControlledQubitUnitary` run dense matrices on any number of qubits,
+and a control of a `ControlledQubitUnitary` fires on `0` or `1` as the gate says.
+`AmplitudeEncoding` is not supported, and it is rejected before the run.
 
 **When it pays off.** The simulation is still an *exact* contraction, so what this
 backend gives is a constant factor, not access to larger circuits. It has a one-time

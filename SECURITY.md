@@ -31,5 +31,7 @@ Saved models (`.eigenkit` bundles) hold no pickles, and loading one does not
 run code from it. If a bundle runs code when you load it without
 `trusted=True`, that is a security issue and belongs in a private report.
 Bundles saved before eigenkit 1.3 hold joblib pickles and load only with
-`trusted=True`. Code execution from a bundle loaded that way is expected
+`trusted=True`. So do the `.joblib` checkpoints that `benchmark.compare()`
+writes for scikit-learn models: `benchmark.load_checkpoint()` refuses them
+without `trusted=True`. Code execution from a file loaded that way is expected
 behaviour, as with `torch.load` or `joblib.load`, not a vulnerability.

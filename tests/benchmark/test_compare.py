@@ -1,3 +1,6 @@
+import os
+
+import joblib
 import numpy as np
 import pytest
 from sklearn.base import BaseEstimator
@@ -12,6 +15,7 @@ from eigenkit.benchmark import (
     custom_metric,
     load_checkpoint,
 )
+from eigenkit.qml._serialization import SerializationError
 
 
 class RecordingClassifier(BaseEstimator):
@@ -411,7 +415,9 @@ def test_compare_save_dir_preserves_seed_suffix_for_dotted_custom_names(tmp_path
         str(tmp_path / "Flexible SVC v1.0_seed0.joblib"),
         str(tmp_path / "Flexible SVC v1.0_seed1.joblib"),
     ]
-    loaded = load_checkpoint(results.model_artifacts["Flexible SVC v1.0"][0])
+    loaded = load_checkpoint(
+        results.model_artifacts["Flexible SVC v1.0"][0], trusted=True
+    )
     assert isinstance(loaded, SVC)
 
 
@@ -737,8 +743,27 @@ def test_load_checkpoint_loads_joblib_checkpoint(tmp_path):
 
     path = tmp_path / "SVC_seed0.joblib"
     assert path.is_file()
-    loaded = load_checkpoint(path)
+    loaded = load_checkpoint(path, trusted=True)
     assert isinstance(loaded, SVC)
+
+
+class _MkdirOnUnpickle:
+    def __init__(self, path):
+        self.path = str(path)
+
+    def __reduce__(self):
+        return (os.mkdir, (self.path,))
+
+
+@pytest.mark.parametrize("suffix", [".joblib", ".pkl"])
+def test_load_checkpoint_refuses_pickle_without_trusted(tmp_path, suffix):
+    marker = tmp_path / "unpickled"
+    path = tmp_path / f"model{suffix}"
+    joblib.dump(_MkdirOnUnpickle(marker), path)
+
+    with pytest.raises(SerializationError, match="trusted=True"):
+        load_checkpoint(path)
+    assert not marker.exists()
 
 
 def test_load_checkpoint_rejects_unknown_suffix(tmp_path):

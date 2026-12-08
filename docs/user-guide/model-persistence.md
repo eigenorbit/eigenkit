@@ -152,7 +152,7 @@ them. This includes `train_losses_` on `HQNC`, `HQNR`, `RecurrentHQNC`,
 | `QSVC`, `QSVR` | The bundle holds the quantum kernel, the state of the scikit-learn SVM and `X_train`. |
 | `CustomQuantumClassifier`, `CustomQuantumRegressor` | The blocks in `circuit_spec` must be serialisable. |
 | `QuantumTimeSeriesClassifier`, `QuantumTimeSeriesRegressor` | The bundle holds the wrapper and the state of the inner estimator. |
-| `QuantumReservoirClassifier`, `QuantumReservoirRegressor` | The bundle holds the drawn blocks, the frozen weights, the readout, `start_state` and the input range of `scale_inputs`. It also holds the last state of each training sequence, which `continue_series` starts from. The ridge readout is saved as its coefficients. A `readout=` estimator and the logistic readout are saved as joblib bytes. A loaded model sets `run_record_` at its next `fit` or `predict` call. |
+| `QuantumReservoirClassifier`, `QuantumReservoirRegressor` | The bundle holds the drawn blocks, the frozen weights, the readout, `start_state` and the input range of `scale_inputs`. It also holds the last state of each training sequence, which `continue_series` starts from. The ridge readout is saved as its coefficients. A `readout=` estimator and the logistic readout are saved with skops. A loaded model sets `run_record_` at its next `fit` or `predict` call. |
 | `GenericClassifier`, `GenericRegressor` | You must pass the architecture yourself when you load. See below. |
 
 A `QSVC` or `QSVR` built with `kernel=QuantumKernel(...)` stores that kernel in
@@ -300,12 +300,16 @@ from eigenkit import load_model
 model = load_model("benchmark_runs/HQNC_seed0.eigenkit")
 ```
 
-Load the scikit-learn baselines with `joblib.load("benchmark_runs/SVC_seed0.joblib")`.
 `eigenkit.benchmark.load_checkpoint(...)` can load either type of file from a
-benchmark run.
+benchmark run. A `.joblib` checkpoint is a pickle, and unpickling runs code, so
+`load_checkpoint()` loads it only with `trusted=True`. Pass it only for files from a
+source that you trust:
 
-`.joblib` checkpoints use pickle internally, so load them only from sources that you
-trust.
+```python
+from eigenkit.benchmark import load_checkpoint
+
+svc = load_checkpoint("benchmark_runs/SVC_seed0.joblib", trusted=True)
+```
 
 See [Benchmark](benchmark.md) for the metrics, the seeds and `BenchmarkResult`.
 

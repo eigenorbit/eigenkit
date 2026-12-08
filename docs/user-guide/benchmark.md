@@ -175,9 +175,9 @@ When `models` is a dict, `ModelName` is the dict key.
 
 To load an eigenkit checkpoint, use `eigenkit.benchmark.load_checkpoint()` or the
 estimator's `load()` method, for example `HQNC.load(...)`. To load a
-scikit-learn checkpoint, use `eigenkit.benchmark.load_checkpoint()` or
-`joblib.load(...)`. `.joblib` files use pickle internally, so only load them
-from sources that you trust.
+scikit-learn checkpoint, use `eigenkit.benchmark.load_checkpoint(path, trusted=True)`.
+A `.joblib` file is a pickle, and unpickling runs code, so `load_checkpoint()`
+refuses it without `trusted=True`. Load it only from a source that you trust.
 
 See [Model persistence](model-persistence.md) for more details.
 

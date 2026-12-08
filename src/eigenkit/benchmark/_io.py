@@ -10,18 +10,20 @@ def load_checkpoint(path: str | Path, *, model: Any = None, trusted: bool = Fals
     """Load a model checkpoint written by `compare(..., save_dir=...)`.
 
     Args:
-        path: The path to the checkpoint file (`*.eigenkit` or `*.joblib`).
+        path: The path to the checkpoint file (`*.eigenkit`, `*.joblib` or `*.pkl`).
         model: The `nn.Module` architecture for
             [`GenericRegressor`][eigenkit.torch.estimators.GenericRegressor] or
             [`GenericClassifier`][eigenkit.torch.estimators.GenericClassifier]
             checkpoints. It is ignored for other types of estimator.
-        trusted: Load a `.eigenkit` bundle saved before eigenkit 1.3 that holds
-            joblib pickles. A `.joblib` file is always a pickle and ignores it.
+        trusted: Load a pickle: a `.joblib` or `.pkl` file, or a `.eigenkit`
+            bundle saved before eigenkit 1.3. Unpickling runs code, as with
+            `joblib.load`, so pass it only for files from a source you trust.
 
     Returns:
         The loaded estimator.
 
     Raises:
+        SerializationError: If the file is a pickle and `trusted` is false.
         TypeError: If a `.joblib` file does not contain a scikit-learn estimator.
         ValueError: If the file extension is not supported.
     """
@@ -31,6 +33,13 @@ def load_checkpoint(path: str | Path, *, model: Any = None, trusted: bool = Fals
 
         return load_model(path, model=model, trusted=trusted)
     if path.suffix in {".joblib", ".pkl"}:
+        if not trusted:
+            from ..qml._serialization import SerializationError
+
+            raise SerializationError(
+                f"{path.name} is a pickle, and loading it can run code. If you "
+                "trust where this file comes from, load it with trusted=True."
+            )
         import joblib
         from sklearn.base import BaseEstimator
 

@@ -14,7 +14,7 @@
 | src/eigenkit/algorithms/portfolio\_risk.py             |      256 |       10 |       78 |       12 |     93% |166, 206, 217, 219, 334-\>345, 338, 501, 519-\>521, 553, 599, 606, 635, 778-\>781 |
 | src/eigenkit/benchmark/\_\_init\_\_.py                 |      157 |        6 |       90 |        8 |     94% |154, 202, 349, 354, 356, 358, 426-\>433, 442-\>451 |
 | src/eigenkit/benchmark/\_baselines.py                  |      237 |       10 |       68 |        8 |     94% |81, 209, 211, 219, 223, 254, 551, 612, 656, 663 |
-| src/eigenkit/benchmark/\_io.py                         |       16 |        1 |        6 |        1 |     91% |        39 |
+| src/eigenkit/benchmark/\_io.py                         |       19 |        1 |        8 |        1 |     93% |        48 |
 | src/eigenkit/benchmark/\_metrics.py                    |      138 |        8 |       52 |        5 |     93% |27-30, 156, 260, 284, 339, 356 |
 | src/eigenkit/benchmark/\_protocol.py                   |      110 |        1 |       34 |        1 |     99% |       144 |
 | src/eigenkit/benchmark/\_results.py                    |      415 |       49 |      184 |       33 |     86% |35-36, 68, 80, 82, 84, 177-182, 259, 274, 283, 289, 295-\>294, 297, 307, 338, 428, 437, 484-\>480, 491, 494-495, 530-531, 541-\>543, 594-595, 642, 694, 731-732, 748-\>746, 759, 778, 792-793, 813-814, 815-\>818, 873-874, 879, 896, 901, 905, 948-949, 956, 979, 1009-1010, 1021 |
@@ -142,7 +142,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **18047** |  **788** | **6336** |  **511** | **94%** |           |
+| **TOTAL**                                              | **18050** |  **788** | **6338** |  **511** | **94%** |           |
 
 
 ## Setup coverage badge

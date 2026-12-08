@@ -23,10 +23,9 @@ because the compilation takes most of the time. The simulation is still an exact
 contraction, so the gain is a constant factor: it does not make the cost
 sub-exponential.
 
-The supported gates are `RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT` (controlled-NOT),
-`SWAP` and `QubitUnitary`, a dense matrix on any number of qubits. To add more, extend `_apply` and `SUPPORTED`. The observables are sums
-of Pauli operators. The 64-bit mode of JAX is turned on at first use, for the
-`complex128` statevector.
+It runs the gates named in `SUPPORTED`; to add one, extend `_apply` and
+`SUPPORTED`. The observables are sums of Pauli operators. The 64-bit mode of JAX is
+turned on at first use, for the `complex128` statevector.
 
 Example:
     ```python
@@ -60,6 +59,7 @@ import numpy as np
 
 from ..ir import CircuitSpec, Observable, _data_to_array, resolve
 from ..provider import Capabilities
+from .numpy_backend import _controlled_unitary_args
 
 
 # Cached SDK handles, populated by `_require_tc` on first use.
@@ -92,12 +92,30 @@ def _require_tc():
 
 
 # Every name here must be an `ir.GateName` and must have a branch in `_apply`;
-# a name the IR never emits could never match. The IR spells a two-qubit CZ as
-# `MCZ` and a Toffoli as `MCX`, both variable-arity; `Capabilities` declares
-# support per gate name and cannot say "MCZ, but only on two qubits", so
-# declaring them would make this backend accept a circuit at validation and
-# fail at compile.
-SUPPORTED = frozenset({"RX", "RY", "RZ", "H", "X", "Z", "CNOT", "SWAP", "QubitUnitary"})
+# a name the IR never emits could never match.
+SUPPORTED = frozenset(
+    {
+        "RX",
+        "RY",
+        "RZ",
+        "PhaseShift",
+        "H",
+        "X",
+        "Z",
+        "S",
+        "Sdg",
+        "CNOT",
+        "SWAP",
+        "CRY",
+        "CPHASE",
+        "MCX",
+        "MCZ",
+        "QubitUnitary",
+        "ControlledQubitUnitary",
+    }
+)
+_PAULI_X = np.array([[0, 1], [1, 0]], dtype=np.complex128)
+_PAULI_Z = np.array([[1, 0], [0, -1]], dtype=np.complex128)
 
 
 def _apply(c, gate, weights, inputs) -> None:
@@ -120,8 +138,25 @@ def _apply(c, gate, weights, inputs) -> None:
         c.cnot(q[0], q[1])
     elif name == "SWAP":
         c.swap(q[0], q[1])
+    elif name == "PhaseShift":  # diag(1, e^{i phi})
+        c.phase(q[0], theta=resolve(gate.params[0], weights, inputs))
+    elif name == "S":
+        c.s(q[0])
+    elif name == "Sdg":
+        c.sd(q[0])
+    elif name == "CRY":  # control q[0], target q[1]
+        c.cry(q[0], q[1], theta=resolve(gate.params[0], weights, inputs))
+    elif name == "CPHASE":  # diag(1, 1, 1, e^{i phi})
+        c.cphase(q[0], q[1], theta=resolve(gate.params[0], weights, inputs))
+    elif name == "MCX":  # controls q[:-1], all firing on 1; target q[-1]
+        c.multicontrol(*q, ctrl=[1] * (len(q) - 1), unitary=_PAULI_X)
+    elif name == "MCZ":
+        c.multicontrol(*q, ctrl=[1] * (len(q) - 1), unitary=_PAULI_Z)
     elif name == "QubitUnitary":  # qubit q[0] is the most significant bit, as in the IR
         c.unitary(*q, unitary=_data_to_array(gate.data[0]))
+    elif name == "ControlledQubitUnitary":
+        matrix, controls, values, targets = _controlled_unitary_args(gate)
+        c.multicontrol(*controls, *targets, ctrl=[int(v) for v in values], unitary=matrix)
     else:
         raise NotImplementedError(
             f"tensorcircuit backend does not support gate {name!r} "
@@ -312,10 +347,9 @@ class TensorCircuitBackend:
     def capabilities(self) -> Capabilities:
         """What this backend supports.
 
-        It runs the subset of gates that this backend translates to tensorcircuit
-        (`RX`, `RY`, `RZ`, `H`, `X`, `Z`, `CNOT` (controlled-NOT) and `SWAP`),
-        evaluates a batch in one call through `jax.vmap`, returns exact
-        expectation values only, and has no limit on the number of qubits. See
+        It runs the gates named in `SUPPORTED`, evaluates a batch in one call
+        through `jax.vmap`, returns exact expectation values only, and has no limit
+        on the number of qubits. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         return Capabilities(

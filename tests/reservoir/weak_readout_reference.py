@@ -88,7 +88,9 @@ SDG = np.diag([1, -1j])
 TO_Z = {"Z": I2, "X": H, "Y": H @ SDG}
 
 #: A chain of six coupled qubits of FakeMarrakesh, then an ancilla coupled to each
-#: of 1, 3 and 5.
+#: of 1, 3 and 5: the readout layout of Franceschetto et al., arXiv:2606.18991. The
+#: qubits are the ones Qiskit's transpiler chose for this circuit on the calibration
+#: of ibm_marrakesh of 20 October 2026.
 LAYOUT = [12, 11, 18, 31, 30, 29, 10, 32, 38]
 
 

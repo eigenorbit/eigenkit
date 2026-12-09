@@ -279,7 +279,10 @@ def record_clicks(
     Each shot is one run of the whole series, so the clicks of one shot at
     different steps and on different qubits come from the same trajectory.
     [`WeakReadout.click_frequencies()`][eigenkit.reservoir.WeakReadout.click_frequencies]
-    turns the records into click rates. There are two ways to record them.
+    turns the records into click rates. The single pass over the series, with the
+    input qubit reset at each step and read directly when it is in `direct_qubits`,
+    follows the online scheme of Franceschetto et al. (arXiv:2606.18991). There are
+    two ways to record them.
 
     - **Mid-circuit measurements**, on a provider that returns the classical bits
       of every shot: `QiskitAerConfig(shots=...)` without `backend_instance`,

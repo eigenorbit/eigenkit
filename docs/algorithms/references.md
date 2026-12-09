@@ -217,6 +217,26 @@ These papers cover hybrid quantum neural networks (HQNN).
   Computing and Extreme Learning Machines*, Adv. Quantum Technol. (2021),
   [arXiv:2102.11831](https://arxiv.org/abs/2102.11831). It explains why dissipation, and
   not unitarity, is what gives a reservoir a memory that can be used.
+- **Online reading with weak measurements.** P. Mujal, R. Martínez-Peña, G. L. Giorgi,
+  M. C. Soriano, R. Zambrini, *Time-series quantum reservoir computing with weak and
+  projective measurements*, npj Quantum Inf. 9, 16 (2023),
+  [doi:10.1038/s41534-023-00682-z](https://doi.org/10.1038/s41534-023-00682-z). It
+  compares restarting, rewinding and online protocols, and reads the reservoir online
+  with weak measurements.
+- **Back-action as a resource.** G. Franceschetto, M. Płodzień, M. Lewenstein, A. Acín,
+  P. Mujal, *Harnessing quantum backaction for time-series processing*, Phys. Rev. X 16,
+  021002 (2026), [doi:10.1103/j7f9-hfsj](https://doi.org/10.1103/j7f9-hfsj),
+  [arXiv:2411.03979](https://arxiv.org/abs/2411.03979). It shows that tuning the
+  measurement strength of an online reservoir improves its performance: the trade-off
+  that `theta` sets in `WeakReadout`.
+- **Online amplitude encoding on hardware.** G. Franceschetto, P. Mujal,
+  R. Martínez-Peña, *Measurement-enabled online quantum processing with amplitude
+  encoding* (2026), [arXiv:2606.18991](https://arxiv.org/abs/2606.18991). It runs
+  amplitude encoding online in one pass: at each step the input qubit is reset and
+  read directly, and the memory qubits are read through ancillas measured mid-circuit.
+  `record_clicks` and `submit_clicks` run the same structure, and the tests take its
+  hardware settings: windows of 368 steps that overlap by 50, and ancillas on memory
+  qubits 1, 3 and 5.
 - **Capacity of a dynamical system.** J. Dambre, D. Verstraeten, B. Schrauwen,
   S. Massar, *Information Processing Capacity of Dynamical Systems*, Sci. Rep. 2, 514
   (2012), [doi:10.1038/srep00514](https://doi.org/10.1038/srep00514). The library takes the

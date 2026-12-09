@@ -50,8 +50,8 @@ def from_qasm(source: str, *, portable: bool = True) -> CircuitSpec:
         source: The text of the program.
         portable: If True, a controlled phase gate (`cp`, `cu1`) is built from
             phase shifts and CNOT gates, which every provider runs. If False, it is
-            the `cphase` gate of eigenkit, which Braket, IBM and IQM devices do
-            not take. Default: `True`.
+            the `cphase` gate of eigenkit, which IBM devices do not take. Default:
+            `True`.
 
     Returns:
         The circuit, which has no weights and no inputs.
@@ -78,8 +78,8 @@ def from_qiskit(circuit, *, portable: bool = True) -> CircuitSpec:
         circuit (qiskit.QuantumCircuit): The Qiskit circuit.
         portable: If True, a controlled phase gate (`cp`, `cu1`) is built from
             phase shifts and CNOT gates, which every provider runs. If False, it is
-            the `cphase` gate of eigenkit, which Braket, IBM and IQM devices do
-            not take. Default: `True`.
+            the `cphase` gate of eigenkit, which IBM devices do not take. Default:
+            `True`.
 
     Returns:
         The circuit.

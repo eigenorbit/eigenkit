@@ -1021,15 +1021,15 @@ class IQMBackend:
     def capabilities(self) -> Capabilities:
         """What this backend supports.
 
-        It supports every gate except state preparation, arbitrary unitaries and
-        `CPHASE`. It samples with a finite number of shots, which is the only thing
+        It supports every gate except state preparation and arbitrary unitaries.
+        It samples with a finite number of shots, which is the only thing
         IQM offers. It has no native batching, because a batch takes one job for
         each sample. It has no qubit limit of its own, and the number of qubits of
         the device applies. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
         return Capabilities(
-            supported_gates=ALL_GATES - DATA_GATES - frozenset({"CPHASE"}),
+            supported_gates=ALL_GATES - DATA_GATES,
             # One job per sample: the measurement groups of a single sample
             # share a job, but separate samples do not.
             supports_batching=False,

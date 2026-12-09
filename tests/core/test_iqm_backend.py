@@ -304,6 +304,16 @@ class TestForward:
         assert values[1] > 0.8
         assert values[2] > 0.8
 
+    @pytest.mark.parametrize("angle, exact", [(np.pi, 1.0), (0.0, 0.0)])
+    def test_cphase_is_a_controlled_phase(self, fake_backend, angle, exact):
+        """H on both qubits, CPHASE, then H on the target: <Z0 Z1> is
+        (1 - cos(angle)) / 2, so 1 at pi (a CZ) and 0 at 0. The device noise
+        lowers the 1 to about 0.8."""
+        builder = CircuitBuilder(n_qubits=2)
+        builder.h(0).h(1).cphase(angle, 0, 1).h(1)
+        circuit = _circuit(builder.build(), Observable.from_string("Z0 Z1"), fake_backend)
+        assert abs(float(circuit(np.zeros(0), np.zeros(0))) - exact) < 0.35
+
     def test_values_stay_in_range(self, fake_backend, blocks):
         circuit = _circuit(blocks, Z(0), fake_backend)
         rng = np.random.default_rng(0)

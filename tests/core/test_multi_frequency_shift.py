@@ -180,7 +180,7 @@ class TestSingleFrequencyGatesAreUnaffected:
         backend = _backend(provider)
         supported = resolve_provider(backend).capabilities.supported_gates
         if gate_name not in supported:
-            # Braket has no CPHASE, by its own declaration. Asked of the
+            # Skipped where the backend does not declare the gate. Asked of the
             # capabilities rather than hard-coded, so a backend that gains the
             # gate starts being covered without an edit here.
             pytest.skip(f"{provider} does not declare {gate_name}")

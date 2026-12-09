@@ -101,6 +101,10 @@ class WeakReadout:
     separate run of the reservoir, with its own state, as on hardware, where one
     run reads one basis.
 
+    Mujal et al. read online reservoirs with weak measurements (npj Quantum Inf. 9,
+    16, 2023), and Franceschetto et al. show how the measurement strength trades the
+    information read against the back-action (Phys. Rev. X 16, 021002, 2026).
+
     For each basis the features are the single rates of the read qubits in
     increasing order, then the rates of each pair, then of each triple and so on, in
     the order of `itertools.combinations`; the bases follow one another in the

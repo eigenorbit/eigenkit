@@ -788,6 +788,8 @@ def test_the_series_has_a_barrier_before_each_step_s_measurements():
 # Windows
 # --------------------------------------------------------------------------- #
 def test_window_starts_by_hand():
+    # The windows of the hardware runs of Franceschetto et al., arXiv:2606.18991:
+    # 368 steps, overlapping by 50.
     # 0 + 368 < 1000, then 318; 318 + 368 < 1000, then 636; 636 + 368 >= 1000.
     assert window_starts(1000, 368, 50) == [0, 318, 636]
     assert window_starts(686, 368, 50) == [0, 318]  # the second ends on the last step

@@ -199,7 +199,10 @@ steps deep. Notice that this is an **offline** protocol: the device reruns the c
 every step, and the reservoir never runs continuously. Online protocols, which read the
 reservoir with weak measurements while it keeps running, are the subject of the
 [weak readout](../user-guide/reservoir-weak-readout.md), and are outside the scope of this
-example. The cell below measures the memory capacity as the window grows, and compares it
+example. Mujal et al. compare the three protocols: replaying the full history
+(restarting), replaying a window (rewinding) and reading online (npj Quantum Inf. 2023,
+[doi:10.1038/s41534-023-00682-z](https://doi.org/10.1038/s41534-023-00682-z)).
+The cell below measures the memory capacity as the window grows, and compares it
 with the capacity of the full history.
 
 ```python

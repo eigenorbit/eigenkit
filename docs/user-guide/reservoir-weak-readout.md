@@ -4,6 +4,12 @@ An online reservoir is read at every input step, while it keeps running. The rea
 disturbs the state that the next step starts from, and how it disturbs it decides
 what the reservoir remembers. A `WeakReadout` reads each qubit weakly through an
 ancilla and lets you choose that disturbance, the measurement back-action.
+Mujal et al. read online reservoirs with weak measurements, trading the information
+each read extracts against the disturbance it leaves (npj Quantum Inf. 2023,
+[doi:10.1038/s41534-023-00682-z](https://doi.org/10.1038/s41534-023-00682-z)), and
+Franceschetto et al. show that choosing the measurement strength well makes the
+back-action useful (Phys. Rev. X 2026,
+[doi:10.1103/j7f9-hfsj](https://doi.org/10.1103/j7f9-hfsj)).
 
 The weak readout runs with NumPy alone. Qiskit Aer, PennyLane and Braket run it too,
 with the `qiskit`, `pennylane` and `braket` extras.
@@ -98,7 +104,9 @@ other qubits: `WeakReadout(theta, phi, direct_qubits=(0,))` reads the input as i
 and the hidden qubits weakly. On a device ([`record_clicks()`][eigenkit.reservoir.record_clicks],
 [`device_click_rates()`][eigenkit.reservoir.device_click_rates]) such a qubit is
 measured itself, without an ancilla; the ancilla route on a simulator reads it through
-an ancilla with \(CR_y(\pi)\), which is the same channel.
+an ancilla with \(CR_y(\pi)\), which is the same channel. Reading the input qubit
+directly and the other qubits through ancillas follows the online amplitude encoding
+of Franceschetto et al. ([arXiv:2606.18991](https://arxiv.org/abs/2606.18991)).
 
 ## Finite shots
 
@@ -239,6 +247,8 @@ replayed. An estimator keeps either for `continue_series=True`.
 
 A device reads the whole series in one run: at each step the ancillas are measured in
 the middle of the circuit and reset, and every shot gives the clicks of every step.
+This single pass over the series, with the input qubit reset before each input, is the
+scheme of Franceschetto et al. ([arXiv:2606.18991](https://arxiv.org/abs/2606.18991)).
 [`record_clicks()`][eigenkit.reservoir.record_clicks] builds that circuit, one per
 measurement basis, with `Measure` gates that write each ancilla to its own classical
 bit, and returns the clicks of every shot, of shape `(n_bases, shots, n_steps, m)`.
@@ -314,7 +324,9 @@ steps before the end of the one before so that those steps can be dropped as a
 washout. [`window_starts()`][eigenkit.reservoir.window_starts] gives the first step of
 each window, and [`stitch_windows()`][eigenkit.reservoir.stitch_windows] joins their
 features into one series, keeping all of the first window and dropping the overlap of
-each later one.
+each later one. The hardware runs of Franceschetto et al.
+([arXiv:2606.18991](https://arxiv.org/abs/2606.18991)) use windows of 368 steps that
+overlap by 50.
 
 ```python
 from eigenkit.reservoir import stitch_windows, window_starts

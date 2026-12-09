@@ -118,7 +118,7 @@
 | src/eigenkit/reservoir/features.py                     |       70 |        4 |       22 |        4 |     91% |52, 55, 65, 96 |
 | src/eigenkit/reservoir/policies.py                     |       72 |        2 |       12 |        2 |     95% |  127, 376 |
 | src/eigenkit/reservoir/readout.py                      |       28 |        1 |        6 |        1 |     94% |        33 |
-| src/eigenkit/reservoir/weak.py                         |      243 |        3 |       84 |        4 |     98% |338, 352, 498-\>497, 535 |
+| src/eigenkit/reservoir/weak.py                         |      243 |        3 |       84 |        4 |     98% |342, 356, 502-\>501, 539 |
 | src/eigenkit/torch/\_\_init\_\_.py                     |        3 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/torch/circuit.py                          |       60 |        5 |       10 |        1 |     91% |65, 170, 223, 251, 261 |
 | src/eigenkit/torch/estimators/\_\_init\_\_.py          |       10 |        0 |        0 |        0 |    100% |           |

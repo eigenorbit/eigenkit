@@ -1288,16 +1288,16 @@ dev = [
 
 [[package]]
 name = "eigenorbit-router-client"
-version = "0.2.0"
+version = "0.4.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "eigenkit" },
     { name = "httpx" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8b/dd/4e2223fdcc89f5e869e170780e42e58ce28cc87519fd55257ed8bb254935/eigenorbit_router_client-0.2.0.tar.gz", hash = "sha256:cbb58b094d1e3412260a0acf3b8900139ae2c4387d8c21c3387a7be3eddb3780", size = 238320, upload-time = "2026-11-05T15:08:59.989Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/5e/47/0376ba987cb55d167c012aa38f122f0cd09d83ba06067a3544f9378fb07f/eigenorbit_router_client-0.4.0.tar.gz", hash = "sha256:5a69473478ecf9927fc07b140cd5f063489a896dd90d00d8c4db49bf01c05655", size = 265813, upload-time = "2026-11-26T10:39:01.429Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/e0/0e/d38c576d36a68a2313a1b7ab8718cdb110607890e580668f7259ff180fac/eigenorbit_router_client-0.2.0-py3-none-any.whl", hash = "sha256:f0a3325194265a5bbc7225909f72bbf36e7b345d4702c7c93171b72bc3d345ca", size = 31363, upload-time = "2026-11-05T15:08:58.834Z" },
+    { url = "https://files.pythonhosted.org/packages/c8/e4/ace73d66189c8b696501433df4355141c549f887a3f2284141924817c1a4/eigenorbit_router_client-0.4.0-py3-none-any.whl", hash = "sha256:3fada90b79bdb1b7e5608760fcc73766ad014d7168a27dd51bfbf14cbe01ffa3", size = 37825, upload-time = "2026-11-26T10:39:00.033Z" },
 ]
 
 [[package]]

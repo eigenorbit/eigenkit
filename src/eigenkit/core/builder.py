@@ -672,7 +672,7 @@ class CircuitBuilder:
         self._append("Barrier", tuple(qubits), ())
         return self
 
-    def unitary(self, matrix, *qubits: int) -> "CircuitBuilder":
+    def unitary(self, matrix: Sequence, *qubits: int) -> "CircuitBuilder":
         r"""Add a gate given by its unitary matrix.
 
         The gate is a `QubitUnitary`. The simulators run it; the providers for IBM

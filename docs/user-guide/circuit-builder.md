@@ -77,6 +77,23 @@ qc.rx(0.5, qubit=1)
 | `sdg(qubit)` | The \(S^\dagger\) gate, the inverse of `s()`. | None. |
 | `cphase(angle, control, target)` | A controlled phase shift, which is symmetric in its two qubits. | One `Parameter`. |
 | `pauli_exponential(paulis, angle, coefficient=1.0)` | \(\exp(-i \cdot \mathrm{coefficient} \cdot \mathrm{angle} \cdot P)\) for a Pauli product \(P\), given as `(operator, qubit)` pairs on different qubits. | One `Parameter`. |
+| `y(qubit)` | The Pauli `Y` gate. | None. |
+| `t(qubit)`, `tdg(qubit)` | The `T` gate, a phase shift by \(\pi/4\), and its inverse. | None. |
+| `sx(qubit)`, `sxdg(qubit)` | The \(\sqrt{X}\) gate and its inverse. | None. |
+| `u(theta, phi, lam, qubit)` | The general one-qubit gate \(U(\theta, \phi, \lambda)\) of OpenQASM and Qiskit. | Three `Parameter`s. |
+| `cz(control, target)`, `cy(control, target)`, `ch(control, target)` | The controlled `Z`, `Y` and Hadamard gates. | None. |
+| `crx(angle, control, target)`, `crz(angle, control, target)` | The controlled `RX` and `RZ` gates. | One `Parameter`. |
+| `rxx(angle, qubit0, qubit1)`, `ryy(...)`, `rzz(...)` | The two-qubit rotations \(\exp(-i \frac{\theta}{2} P \otimes P)\) for \(P\) = `X`, `Y`, `Z`. | One `Parameter`. |
+| `cswap(control, qubit0, qubit1)` | The controlled SWAP (Fredkin) gate. | None. |
+| `unitary(matrix, *qubits)` | A gate given by its unitary matrix. The simulators except CUDA-Q run it; IBM and IQM devices do not. | None. |
+| `measure(qubit, bit, reset=False)` | A measurement in the middle of the circuit, into a classical bit. | None. |
+| `reset(qubit)` | Puts the qubit back in the state 0. | None. |
+| `barrier(*qubits)` | A barrier, which does nothing to the state. Without qubits, it spans the circuit. | None. |
+
+The intermediate representation has no gate of its own for the gates from `y` to
+`cswap`. The builder adds each of them as a short sequence of the gates above it in
+the table, and the product is the gate exactly, global phase included. Every provider
+therefore runs them.
 
 `pauli_exponential` is the Trotter building block that the cost and mixer layers of
 the Quantum Approximate Optimization Algorithm (QAOA) and the excitation operators of

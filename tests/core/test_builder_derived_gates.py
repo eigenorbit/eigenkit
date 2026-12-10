@@ -100,13 +100,7 @@ def test_a_derived_gate_uses_only_gates_that_every_provider_declares(name):
     builder = CircuitBuilder(n_qubits)
     call(builder)
     names = {gate.name for gate in builder.build().gates}
-    assert names <= ALL_GATES - {
-        "CPHASE",
-        "MCX",
-        "MCZ",
-        "QubitUnitary",
-        "ControlledQubitUnitary",
-    }
+    assert names <= ALL_GATES - {"CPHASE", "QubitUnitary", "ControlledQubitUnitary"}
 
 
 def test_a_derived_gate_acts_on_the_qubits_it_is_given():

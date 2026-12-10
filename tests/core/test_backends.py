@@ -592,11 +592,6 @@ class TestMoreExtendedGatesParity:
     """numpy ↔ Braket / CUDA-Q / PennyLane / Qulacs parity for X, Z, MCX, MCZ."""
 
     def test_parity(self, request, parity_provider, spec_fixture, obs_qubit):
-        if parity_provider == "cudaq" and spec_fixture in (
-            "mcx_gate_spec",
-            "mcz_gate_spec",
-        ):
-            pytest.skip("cudaq does not support MCX / MCZ gates")
         spec = request.getfixturevalue(spec_fixture)
         obs = Z(obs_qubit).to_observable()
         reference = _run_spec(spec, obs, "numpy")

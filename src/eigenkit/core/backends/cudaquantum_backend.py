@@ -278,12 +278,12 @@ class CudaQuantumCompiled(CompiledCircuit):
                 kernel.cx(qubits[gate.qubits[0]], qubits[gate.qubits[1]])
             case "Z":
                 kernel.z(qubits[gate.qubits[0]])
-            case "MCX" | "MCZ":
-                raise NotImplementedError(
-                    f"gate '{gate.name}' is not supported by the cudaq backend: "
-                    "the cudaq kernel builder API does not provide a generic "
-                    "multi-controlled gate primitive."
-                )
+            case "MCX":
+                *controls, target = (qubits[q] for q in gate.qubits)
+                kernel.cx(controls, target)
+            case "MCZ":
+                *controls, target = (qubits[q] for q in gate.qubits)
+                kernel.cz(controls, target)
             case "PhaseShift":
                 kernel.r1(
                     _resolve_for_kernel(gate.params[0], weight_arg, input_arg),
@@ -511,19 +511,18 @@ class CudaQuantumBackend:
         """What this backend supports.
 
         It runs every gate except the state preparation gates, the arbitrary
-        unitaries, the generic multi-controlled gates and `CPHASE`. A CUDA Quantum
-        kernel compiles to a hardware intermediate representation, so it cannot
-        express the first three, and this backend does not translate `CPHASE`.
+        unitaries and `CPHASE`. A CUDA Quantum kernel compiles to a hardware
+        intermediate representation, so it cannot express the first two, and this
+        backend does not translate `CPHASE`.
         It can sample a finite number of shots, evaluates a batch in one call
         through `cudaq.observe`, and has no limit on the number of qubits. See
         [`Capabilities`][eigenkit.core.provider.Capabilities].
         """
-        # DATA_GATES (AmplitudeEncoding, QubitUnitary) and MCX/MCZ are not
-        # supported by the CUDA-Q backend: cudaq kernels compile to hardware
-        # IR and cannot represent arbitrary state-preparation, unitary-matrix,
-        # or generic multi-controlled gates.
+        # DATA_GATES (AmplitudeEncoding, QubitUnitary) are not supported by the
+        # CUDA-Q backend: cudaq kernels compile to hardware IR and cannot
+        # represent arbitrary state-preparation or unitary-matrix gates.
         return Capabilities(
-            supported_gates=ALL_GATES - DATA_GATES - frozenset({"MCX", "MCZ", "CPHASE"}),
+            supported_gates=ALL_GATES - DATA_GATES - frozenset({"CPHASE"}),
             # Native broadcasting through `cudaq.observe` when weights
             # are 1-D and inputs are 2-D; other shapes fall back to loop.
             supports_batching=True,

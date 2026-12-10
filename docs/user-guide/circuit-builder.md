@@ -85,7 +85,7 @@ qc.rx(0.5, qubit=1)
 | `crx(angle, control, target)`, `crz(angle, control, target)` | The controlled `RX` and `RZ` gates. | One `Parameter`. |
 | `rxx(angle, qubit0, qubit1)`, `ryy(...)`, `rzz(...)` | The two-qubit rotations \(\exp(-i \frac{\theta}{2} P \otimes P)\) for \(P\) = `X`, `Y`, `Z`. | One `Parameter`. |
 | `cswap(control, qubit0, qubit1)` | The controlled SWAP (Fredkin) gate. | None. |
-| `unitary(matrix, *qubits)` | A gate given by its unitary matrix. The simulators run it; IBM and IQM devices do not. | None. |
+| `unitary(matrix, *qubits)` | A gate given by its unitary matrix. The simulators except CUDA-Q run it; IBM and IQM devices do not. | None. |
 | `measure(qubit, bit, reset=False)` | A measurement in the middle of the circuit, into a classical bit. | None. |
 | `reset(qubit)` | Puts the qubit back in the state 0. | None. |
 | `barrier(*qubits)` | A barrier, which does nothing to the state. Without qubits, it spans the circuit. | None. |

@@ -675,9 +675,10 @@ class CircuitBuilder:
     def unitary(self, matrix: Sequence, *qubits: int) -> "CircuitBuilder":
         r"""Add a gate given by its unitary matrix.
 
-        The gate is a `QubitUnitary`. The simulators run it; the providers for IBM
-        and IQM devices do not, because a device has no gate for an arbitrary
-        matrix.
+        The gate is a `QubitUnitary`. The simulators except CUDA-Q run it. The
+        providers for IBM and IQM devices do not, because a device has no gate for
+        an arbitrary matrix, and neither does CUDA-Q, whose kernels compile to a
+        hardware intermediate representation.
 
         Args:
             matrix: A \(2^k \times 2^k\) unitary matrix, as an array-like, for

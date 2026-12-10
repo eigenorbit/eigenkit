@@ -11,6 +11,7 @@ then, if you want, call `.to_block()` to combine the result with other blocks.
 from __future__ import annotations
 
 import math
+import numbers
 from typing import Sequence
 
 from .ir import (
@@ -336,6 +337,370 @@ class CircuitBuilder:
         self._append("CPHASE", (control, target), (_coerce_parameter(angle),))
         return self
 
+    # ---- gates built from the gates above ----
+    #
+    # The intermediate representation has no gate of its own for these. Each
+    # method adds a short sequence of the gates above whose product is the gate
+    # exactly, global phase included, so every provider runs it.
+
+    def y(self, qubit: int) -> "CircuitBuilder":
+        r"""Add a Pauli `Y` gate, as \(S \cdot X \cdot S^\dagger\).
+
+        Args:
+            qubit: The target qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        self._check_qubits("Y", (qubit,))
+        return self.sdg(qubit).x(qubit).s(qubit)
+
+    def t(self, qubit: int) -> "CircuitBuilder":
+        r"""Add a `T` gate, which is a phase shift by \(\pi/4\).
+
+        Its inverse is `tdg()`.
+
+        Args:
+            qubit: The target qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        return self.phase_shift(math.pi / 4, qubit)
+
+    def tdg(self, qubit: int) -> "CircuitBuilder":
+        r"""Add a T-dagger gate, which is a phase shift by \(-\pi/4\).
+
+        Args:
+            qubit: The target qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        return self.phase_shift(-math.pi / 4, qubit)
+
+    def sx(self, qubit: int) -> "CircuitBuilder":
+        r"""Add a \(\sqrt{X}\) gate, as \(H \cdot S \cdot H\).
+
+        Its inverse is `sxdg()`.
+
+        Args:
+            qubit: The target qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        self._check_qubits("SX", (qubit,))
+        return self.h(qubit).s(qubit).h(qubit)
+
+    def sxdg(self, qubit: int) -> "CircuitBuilder":
+        r"""Add the inverse of the \(\sqrt{X}\) gate, as \(H \cdot S^\dagger \cdot H\).
+
+        Args:
+            qubit: The target qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        self._check_qubits("SXdg", (qubit,))
+        return self.h(qubit).sdg(qubit).h(qubit)
+
+    def u(
+        self,
+        theta: ParameterLike,
+        phi: ParameterLike,
+        lam: ParameterLike,
+        qubit: int,
+    ) -> "CircuitBuilder":
+        r"""Add the general one-qubit gate \(U(\theta, \phi, \lambda)\).
+
+        Its matrix is the one that OpenQASM and Qiskit use:
+
+        \[
+        U(\theta, \phi, \lambda) = \begin{pmatrix}
+        \cos\frac{\theta}{2} & -e^{i\lambda} \sin\frac{\theta}{2} \\
+        e^{i\phi} \sin\frac{\theta}{2} & e^{i(\phi+\lambda)} \cos\frac{\theta}{2}
+        \end{pmatrix}
+        \]
+
+        It is added as a phase shift by \(\lambda\), then \(RY(\theta)\), then a phase
+        shift by \(\phi\).
+
+        Args:
+            theta: The angle \(\theta\). It can be a number or a symbolic reference.
+            phi: The angle \(\phi\). It can be a number or a symbolic reference.
+            lam: The angle \(\lambda\). It can be a number or a symbolic reference.
+            qubit: The target qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        self._check_qubits("U", (qubit,))
+        return self.phase_shift(lam, qubit).ry(theta, qubit).phase_shift(phi, qubit)
+
+    def cz(self, control: int, target: int) -> "CircuitBuilder":
+        """Add a controlled-`Z` gate, as a CNOT between two Hadamard gates.
+
+        The gate is symmetric: the control and the target play the same role.
+
+        Args:
+            control: One of the two qubits.
+            target: The other qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If `control` and `target` are the same qubit.
+        """
+        self._check_qubits("CZ", (control, target))
+        return self.h(target).cnot(control, target).h(target)
+
+    def cy(self, control: int, target: int) -> "CircuitBuilder":
+        """Add a controlled-`Y` gate.
+
+        Args:
+            control: The qubit that controls the gate.
+            target: The qubit that `Y` is applied to.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If `control` and `target` are the same qubit.
+        """
+        self._check_qubits("CY", (control, target))
+        return self.sdg(target).cnot(control, target).s(target)
+
+    def ch(self, control: int, target: int) -> "CircuitBuilder":
+        """Add a controlled-Hadamard gate.
+
+        Args:
+            control: The qubit that controls the gate.
+            target: The qubit that `H` is applied to.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If `control` and `target` are the same qubit.
+        """
+        self._check_qubits("CH", (control, target))
+        # H = RY(pi/4) Z RY(-pi/4), so the controlled H is a controlled Z between
+        # the two rotations.
+        self.ry(-math.pi / 4, target).cz(control, target)
+        return self.ry(math.pi / 4, target)
+
+    def crz(self, angle: ParameterLike, control: int, target: int) -> "CircuitBuilder":
+        """Add a controlled `RZ` gate.
+
+        Args:
+            angle: The rotation angle. It can be a number or a symbolic reference.
+            control: The qubit that controls the rotation.
+            target: The qubit that is rotated.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If `control` and `target` are the same qubit.
+        """
+        self._check_qubits("CRZ", (control, target))
+        half = _coerce_parameter(angle) * 0.5
+        self.rz(half, target).cnot(control, target)
+        return self.rz(-half, target).cnot(control, target)
+
+    def crx(self, angle: ParameterLike, control: int, target: int) -> "CircuitBuilder":
+        """Add a controlled `RX` gate.
+
+        Args:
+            angle: The rotation angle. It can be a number or a symbolic reference.
+            control: The qubit that controls the rotation.
+            target: The qubit that is rotated.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If `control` and `target` are the same qubit.
+        """
+        self._check_qubits("CRX", (control, target))
+        return self.h(target).crz(angle, control, target).h(target)
+
+    def rzz(self, angle: ParameterLike, qubit0: int, qubit1: int) -> "CircuitBuilder":
+        r"""Add the two-qubit rotation \(\exp(-i \frac{\theta}{2} Z \otimes Z)\).
+
+        Args:
+            angle: The rotation angle \(\theta\). It can be a number or a symbolic
+                reference.
+            qubit0: The first qubit.
+            qubit1: The second qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If the two qubits are the same.
+        """
+        self._check_qubits("RZZ", (qubit0, qubit1))
+        return self.cnot(qubit0, qubit1).rz(angle, qubit1).cnot(qubit0, qubit1)
+
+    def rxx(self, angle: ParameterLike, qubit0: int, qubit1: int) -> "CircuitBuilder":
+        r"""Add the two-qubit rotation \(\exp(-i \frac{\theta}{2} X \otimes X)\).
+
+        Args:
+            angle: The rotation angle \(\theta\). It can be a number or a symbolic
+                reference.
+            qubit0: The first qubit.
+            qubit1: The second qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If the two qubits are the same.
+        """
+        self._check_qubits("RXX", (qubit0, qubit1))
+        self.h(qubit0).h(qubit1).rzz(angle, qubit0, qubit1)
+        return self.h(qubit0).h(qubit1)
+
+    def ryy(self, angle: ParameterLike, qubit0: int, qubit1: int) -> "CircuitBuilder":
+        r"""Add the two-qubit rotation \(\exp(-i \frac{\theta}{2} Y \otimes Y)\).
+
+        Args:
+            angle: The rotation angle \(\theta\). It can be a number or a symbolic
+                reference.
+            qubit0: The first qubit.
+            qubit1: The second qubit.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If the two qubits are the same.
+        """
+        self._check_qubits("RYY", (qubit0, qubit1))
+        # RX(-pi/2) Z RX(pi/2) = Y, as in `pauli_exponential`.
+        self.rx(math.pi / 2, qubit0).rx(math.pi / 2, qubit1)
+        self.rzz(angle, qubit0, qubit1)
+        return self.rx(-math.pi / 2, qubit0).rx(-math.pi / 2, qubit1)
+
+    def cswap(self, control: int, qubit0: int, qubit1: int) -> "CircuitBuilder":
+        """Add a controlled `SWAP` gate (the Fredkin gate).
+
+        Args:
+            control: The qubit that controls the exchange.
+            qubit0: The first qubit to exchange.
+            qubit1: The second qubit to exchange.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If a qubit is repeated.
+        """
+        self._check_qubits("CSWAP", (control, qubit0, qubit1))
+        self.cnot(qubit1, qubit0).mcx(control, qubit0, qubit1)
+        return self.cnot(qubit1, qubit0)
+
+    # ---- operations that are not unitary gates ----
+
+    def measure(self, qubit: int, bit: int, reset: bool = False) -> "CircuitBuilder":
+        """Measure one qubit in `Z` and write the outcome to a classical bit.
+
+        Every qubit is measured at the end of a circuit without this gate:
+        `Circuit.sample()` and `Circuit.probabilities()` need none. Add a `measure`
+        to read a qubit in the middle of the circuit. `Circuit.records()` then
+        returns the classical bits of every shot, on the providers that keep them
+        (Qiskit Aer with shots, Qiskit Runtime and PennyLane `"default.qubit"` with
+        shots).
+
+        Args:
+            qubit: The qubit to measure. It is left in the measured state.
+            bit: The index of the classical bit that receives the outcome.
+            reset: If True, the qubit is put back in the state 0 after the
+                measurement. Default: `False`.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If `bit` is not a non-negative integer.
+        """
+        if isinstance(bit, bool) or not isinstance(bit, numbers.Integral) or bit < 0:
+            raise ValueError(
+                f"the classical bit must be a non-negative integer, got {bit!r}"
+            )
+        data = (int(bit), True) if reset else (int(bit),)
+        self._append("Measure", (qubit,), (), data)
+        return self
+
+    def reset(self, qubit: int) -> "CircuitBuilder":
+        """Put one qubit back in the state 0, whatever its state was.
+
+        A reset is not a unitary gate. A circuit with one needs a provider that
+        lists `Reset`, such as `provider="numpy"`.
+
+        Args:
+            qubit: The qubit to reset.
+
+        Returns:
+            This builder, so that calls can be chained.
+        """
+        self._append("Reset", (qubit,), ())
+        return self
+
+    def barrier(self, *qubits: int) -> "CircuitBuilder":
+        """Add a barrier, which does nothing to the state.
+
+        It tells a compiler not to move or merge gates across it. A provider that
+        does not compile barriers runs the circuit without them.
+
+        Args:
+            *qubits: The distinct qubits that the barrier spans. With no qubit, it
+                spans the whole circuit.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If a qubit is repeated.
+        """
+        if not qubits:
+            qubits = tuple(range(self._n_qubits))
+        self._check_qubits("Barrier", qubits)
+        self._append("Barrier", tuple(qubits), ())
+        return self
+
+    def unitary(self, matrix, *qubits: int) -> "CircuitBuilder":
+        r"""Add a gate given by its unitary matrix.
+
+        The gate is a `QubitUnitary`. The simulators run it; the providers for IBM
+        and IQM devices do not, because a device has no gate for an arbitrary
+        matrix.
+
+        Args:
+            matrix: A \(2^k \times 2^k\) unitary matrix, as an array-like, for
+                \(k\) = `len(qubits)`. The first qubit is the most significant bit
+                of its row and column indices.
+            *qubits: The distinct qubits that the gate acts on.
+
+        Returns:
+            This builder, so that calls can be chained.
+
+        Raises:
+            ValueError: If no qubit is given, a qubit is repeated, or the matrix
+                has the wrong shape or is not unitary.
+        """
+        from .blocks import _validate_unitary  # local import avoids a cycle
+
+        if not qubits:
+            raise ValueError("unitary needs at least one qubit")
+        self._check_qubits("QubitUnitary", qubits)
+        data = _validate_unitary(matrix, len(qubits), "unitary")
+        self._append("QubitUnitary", tuple(qubits), (), (data,))
+        return self
+
     def pauli_exponential(
         self,
         paulis: Sequence[tuple[str, int]],
@@ -444,6 +809,18 @@ class CircuitBuilder:
         data = _validate_kraus(kraus, len(qubits), "channel")
         self._append("Channel", tuple(qubits), (), data)
         return self
+
+    def _check_qubits(self, name: str, qubits: Sequence[int]) -> None:
+        """Raise before a gate made of several gates adds the first of them, so
+        that a wrong qubit leaves the builder as it was."""
+        if len(set(qubits)) != len(qubits):
+            raise ValueError(f"{name} qubits must be distinct, got {tuple(qubits)}")
+        for qubit in qubits:
+            if not 0 <= qubit < self._n_qubits:
+                raise ValueError(
+                    f"gate {name}{tuple(qubits)} uses qubit {qubit}, which is out "
+                    f"of range for a {self._n_qubits}-qubit circuit"
+                )
 
     def _append(
         self,

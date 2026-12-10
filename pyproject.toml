@@ -120,7 +120,7 @@ qsim = [
 # Perceval executors import it, lazily. Kept out of `all`: its simulator
 # dependency, exqalibur, pins protobuf exactly, which through `all` would hold
 # protobuf back for every install. CI syncs it explicitly ("all,perceval").
-# Verified against perceval-quandela 1.3.1.
+# Verified against perceval-quandela 1.3.2.
 perceval = [
     "perceval-quandela>=1.3,<2",
 ]

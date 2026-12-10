@@ -76,6 +76,7 @@ Example:
 from __future__ import annotations
 
 import cmath
+import functools
 import math
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -178,10 +179,73 @@ def _zero_state(n_qubits: int) -> np.ndarray:
     return state
 
 
+# A 2x2 matrix on one axis of a state is one matrix product, which `tensordot`
+# hands to the linear algebra library. With OpenBLAS that is the fastest way at
+# every size. With Apple's Accelerate, which the NumPy wheels for macOS on Apple
+# silicon use, the product becomes about 70 times slower once its second operand
+# has 2**19 columns: 0.3 ms for 2**18 columns, 20 ms for 2**19 (NumPy 2.5 on an
+# M5). A state of 2**20 amplitudes makes that operand: 20 qubits, a density matrix
+# of 10 qubits, or a batch of 1024 states of 10 qubits. On such a build, and from
+# that size on, `_matrix_on_axis` computes the product from the two halves of the
+# state along the axis instead, with no call to the library. A whole circuit of 20
+# qubits then runs 11 to 21 times faster.
+#
+# With OpenBLAS the product has no such step (Linux x86-64: 1.0 ms for 2**18
+# columns, 1.9 ms for 2**19), and the two halves are 1.2 to 2.7 times slower than
+# the product, so nothing changes there.
+_LARGE_STATE = 1 << 20
+
+
+def _is_accelerate(config: dict) -> bool:
+    """Whether a NumPy build configuration, as `numpy.show_config(mode="dicts")`
+    returns it, names Accelerate as its BLAS. Any other answer, or none, is no."""
+    try:
+        name = config["Build Dependencies"]["blas"]["name"]
+    except (KeyError, TypeError):
+        return False
+    return "accelerate" in str(name).lower()
+
+
+@functools.lru_cache(maxsize=1)
+def _large_product_is_slow() -> bool:
+    """Whether this NumPy has the slow large product described above. Asked only
+    when a large state arrives, so small circuits never pay for the answer."""
+    return _is_accelerate(np.show_config(mode="dicts"))
+
+
+def _matrix_on_axis(state: np.ndarray, matrix: np.ndarray, axis: int) -> np.ndarray:
+    """Apply a 2x2 ``matrix`` to the length-2 ``axis`` of ``state``.
+
+    ``state`` is left as it is, and a new array is returned."""
+    if state.size >= _LARGE_STATE and _large_product_is_slow():
+        return _matrix_on_axis_sliced(state, matrix, axis)
+    out = np.tensordot(matrix, state, axes=([1], [axis]))
+    return np.moveaxis(out, 0, axis)
+
+
+def _matrix_on_axis_sliced(
+    state: np.ndarray, matrix: np.ndarray, axis: int
+) -> np.ndarray:
+    """`_matrix_on_axis` for a large state: the same result from two slices.
+
+    With the state seen as ``(before, 2, after)``, where the middle axis is
+    ``axis``, the result is ``m00 * lower + m01 * upper`` and
+    ``m10 * lower + m11 * upper`` for the two slices of that axis."""
+    before = math.prod(state.shape[:axis])
+    view = np.ascontiguousarray(state).reshape(before, 2, -1)
+    out = np.empty(view.shape, dtype=np.result_type(state, matrix))
+    lower, upper = view[:, 0, :], view[:, 1, :]
+    np.multiply(lower, matrix[0, 0], out=out[:, 0, :])
+    np.multiply(upper, matrix[1, 1], out=out[:, 1, :])
+    if matrix[0, 1] != 0 or matrix[1, 0] != 0:  # a diagonal gate stops here
+        out[:, 0, :] += matrix[0, 1] * upper
+        out[:, 1, :] += matrix[1, 0] * lower
+    return out.reshape(state.shape)
+
+
 def _apply_single(state: np.ndarray, matrix: np.ndarray, qubit: int) -> np.ndarray:
     """Apply a 2x2 unitary to `qubit` (axis `qubit`) of the state tensor."""
-    out = np.tensordot(matrix, state, axes=([1], [qubit]))
-    return np.moveaxis(out, 0, qubit)
+    return _matrix_on_axis(state, matrix, qubit)
 
 
 def _cnot_swap(state: np.ndarray, control_axis: int, target_axis: int) -> np.ndarray:
@@ -230,8 +294,7 @@ def _apply_single_batch(state: np.ndarray, matrix: np.ndarray, qubit: int) -> np
     """
     axis = qubit + 1
     if matrix.ndim == 2:
-        out = np.tensordot(matrix, state, axes=([1], [axis]))  # (2_out, B, rest)
-        return np.moveaxis(out, 0, axis)
+        return _matrix_on_axis(state, matrix, axis)
     moved = np.moveaxis(state, axis, 1)  # (B, 2_target, rest)
     # optimize=False: this is a 2-operand contraction, so einsum's path search
     # cannot improve the (single) contraction order and is pure per-call overhead.
@@ -337,8 +400,7 @@ def _apply_controlled_single(
     sub = state[selector]
     axis = _target_axis_after_controls((control, target), target, lead)
     if matrix.ndim == 2:
-        applied = np.tensordot(matrix, sub, axes=([1], [axis]))
-        applied = np.moveaxis(applied, 0, axis)
+        applied = _matrix_on_axis(sub, matrix, axis)
     else:  # per-sample (B, 2, 2); batch axis stayed at 0 (slice on the lead axis)
         moved = np.moveaxis(sub, axis, 1)
         applied = np.einsum("bxy,by...->bx...", matrix, moved, optimize=False)
@@ -360,8 +422,7 @@ def _apply_controlled_generator(
     sub = state[selector]
     axis = _target_axis_after_controls((control, target), target, lead)
     if matrix.ndim == 2:
-        applied = np.tensordot(matrix, sub, axes=([1], [axis]))
-        applied = np.moveaxis(applied, 0, axis)
+        applied = _matrix_on_axis(sub, matrix, axis)
     else:
         moved = np.moveaxis(sub, axis, 1)
         applied = np.einsum("bxy,by...->bx...", matrix, moved, optimize=False)

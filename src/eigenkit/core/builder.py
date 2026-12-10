@@ -600,8 +600,13 @@ class CircuitBuilder:
             ValueError: If a qubit is repeated.
         """
         self._check_qubits("CSWAP", (control, qubit0, qubit1))
-        self.cnot(qubit1, qubit0).mcx(control, qubit0, qubit1)
-        return self.cnot(qubit1, qubit0)
+        # Toffoli(control, qubit0 -> qubit1) from H, T and CNOT: exact, global phase
+        # included, and free of MCX, which CUDA-Q does not declare.
+        a, b, c = control, qubit0, qubit1
+        self.cnot(c, b)
+        self.h(c).cnot(b, c).tdg(c).cnot(a, c).t(c).cnot(b, c).tdg(c).cnot(a, c)
+        self.t(b).t(c).h(c).cnot(a, b).t(a).tdg(b).cnot(a, b)
+        return self.cnot(c, b)
 
     # ---- operations that are not unitary gates ----
 

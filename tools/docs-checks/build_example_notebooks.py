@@ -19,6 +19,12 @@ The page follows:
   ```text          markdown cell holding the output the page records, so a
                    re-run can be read against what was published
 
+It closes with one markdown cell of its own, `QPU_POINTER`: how to take the
+example to a real quantum processor, with links to the QPU guide. It is markdown,
+so running the notebook top to bottom never submits a job or needs an account. A
+page that runs no gate-based circuit sets `qpu_pointer: false` in its front
+matter, and its notebook gets no such cell.
+
 Relative links and image paths are rewritten so they still resolve from
 `examples/notebooks/`, and a `!!!` admonition becomes a blockquote, which is the
 closest thing a notebook renders.
@@ -66,9 +72,43 @@ COLAB_BADGE = "https://colab.research.google.com/assets/colab-badge.svg"
 
 FENCE = re.compile(r"^```(\w*)\s*$")
 EXTRAS = re.compile(r"^extras:\s*\[([\w\s,-]*)\]\s*$")
+QPU_POINTER_KEY = re.compile(r"^qpu_pointer:\s*(true|false)\s*$")
 ADMONITION = re.compile(r'^!!!\s+(\w+)(?:\s+"(.*)")?\s*$')
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)")
 IMAGE_ATTR = re.compile(r"\{\s*\.theme-image-(light|dark)\s*\}\s*$")
+
+# The closing cell. Absolute links: a notebook opened in Colab cannot resolve a
+# path into `docs/`. The code is in a fence inside markdown, so it is shown and
+# never run.
+QPU_GUIDE = "https://docs.kit.eigenorbit.com/user-guide/qpu/"
+QPU_POINTER = """## Run this on a real QPU
+
+This notebook runs on a simulator. The quantum classes in it take a `provider=`
+argument, and a device configuration passed there runs them on a quantum
+processing unit (QPU). The [QPU guide](%(guide)s) covers Braket, Qiskit Runtime,
+IQM and EigenOrbit Router, and what changes on hardware: shots and cost warnings.
+
+Train on the simulator and send only the trained model to the device, as the
+[recommended workflow](%(guide)s#recommended-workflow-train-on-a-simulator-run-on-the-qpu)
+shows. Training on a device is costly: every gradient evaluation and every batch
+row is a separate paid job. On a QPU, gradients are off by default, so training
+raises an error.
+
+[EigenOrbit Router](%(guide)s#eigenorbit-router) is a paid service by EigenOrbit.
+It needs `pip install "eigenkit[router]"` and an API key in the
+`EIGENORBIT_ROUTER_API_KEY` environment variable. The configuration for the
+trained model is one line:
+
+```python
+from eigenorbit_router_client import RouterConfig
+
+# braket/sv1 is a simulator. On a QPU: device="braket/iqm_garnet".
+provider = RouterConfig(device="braket/sv1", shots=1000)
+```
+
+This code is not run here: router jobs need an API key and are billed.""" % {
+    "guide": QPU_GUIDE
+}
 
 KERNELSPEC = {
     "display_name": "Python 3",
@@ -153,28 +193,35 @@ def convert_prose(lines):
 def split_front_matter(lines, path):
     """Separate a page's YAML front matter from its body.
 
-    Only the `extras` key is read, as a flow list on one line. The generator is
-    standard library only, so it parses that one shape and rejects any other
-    `extras` line rather than guess.
+    Two keys are read: `extras`, as a flow list on one line, and `qpu_pointer`,
+    as `true` or `false`. The generator is standard library only, so it parses
+    those shapes and rejects any other line for either key rather than guess.
 
     Args:
         lines (list): The page's lines.
         path (str): The page, for the error message.
 
     Returns:
-        The list of extras and the body lines after the front matter.
+        The list of extras, whether the notebook gets `QPU_POINTER`, and the
+        body lines after the front matter.
     """
     if not lines or lines[0] != "---":
-        return [], lines
+        return [], True, lines
     end = lines.index("---", 1)
     extras = []
+    qpu_pointer = True
     for line in lines[1:end]:
         if line.startswith("extras:"):
             match = EXTRAS.match(line)
             if not match:
                 sys.exit("%s: write extras as a list, e.g. extras: [torch, viz]" % path)
             extras = [name.strip() for name in match.group(1).split(",") if name.strip()]
-    return extras, lines[end + 1 :]
+        elif line.startswith("qpu_pointer:"):
+            match = QPU_POINTER_KEY.match(line)
+            if not match:
+                sys.exit("%s: write qpu_pointer: true or qpu_pointer: false" % path)
+            qpu_pointer = match.group(1) == "true"
+    return extras, qpu_pointer, lines[end + 1 :]
 
 
 def cell(kind, source, index, slug):
@@ -217,7 +264,7 @@ def build(path):
     """
     slug = os.path.basename(path)[: -len(".md")]
     lines = io.open(path, encoding="utf-8").read().split("\n")
-    extras, lines = split_front_matter(lines, path)
+    extras, qpu_pointer, lines = split_front_matter(lines, path)
 
     # No generated-from banner. That the page is the source of truth is written
     # down in this module's docstring; a cell repeating it inside the artefact
@@ -282,6 +329,8 @@ def build(path):
         last_was_code = False
 
     flush_prose()
+    if qpu_pointer:
+        cells.append(cell("markdown", QPU_POINTER, len(cells), slug))
 
     return {
         "cells": cells,

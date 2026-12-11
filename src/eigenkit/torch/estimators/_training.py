@@ -129,6 +129,19 @@ def make_dataloader(
     return DataLoader(TensorDataset(X_t, y_t), batch_size=batch_size, shuffle=shuffle)
 
 
+def _combine_batch_losses(batch_losses: list[tuple[float, int]], reduction: str) -> float:
+    """Combine `(loss, n_rows)` pairs into the loss over all the rows.
+
+    With the `"mean"` reduction a batch loss is the mean over its rows, so the
+    batches are weighted by their number of rows. With `"sum"` it is already a
+    sum over its rows, so the batch losses are added.
+    """
+    if reduction == "sum":
+        return sum(loss for loss, _ in batch_losses)
+    n_rows = sum(n for _, n in batch_losses)
+    return sum(loss * n for loss, n in batch_losses) / n_rows
+
+
 def train_loop(
     model: nn.Module,
     dataloader: DataLoader,
@@ -144,11 +157,26 @@ def train_loop(
 ) -> tuple[list[float], list[float]]:
     """Run a standard PyTorch training loop and return the average loss of each epoch.
 
+    The loss of an epoch is combined from its batch losses by the number of
+    rows in each batch, so a short final batch counts less than a full one.
+    With the `"mean"` reduction, the batch losses are averaged with the number
+    of rows as weights; with `"sum"`, they are added. The validation loss is
+    then the loss of the model on the whole validation set. The training loss
+    is the same combination of the losses of the batches, each computed with
+    the weights of the moment it was trained on.
+
+    The reduction is read from the `reduction` attribute of `loss_fn`, which
+    every `torch.nn` loss has; a callable without one is taken to be `"mean"`.
+    For a loss whose mean is not taken over rows, such as a cross-entropy with
+    class weights or an `ignore_index`, the combination by rows is an
+    approximation.
+
     Args:
         model: The model to train.
         dataloader: The training batches, as returned by `make_dataloader`.
         optimizer: Any `torch.optim` optimiser.
-        loss_fn: A callable `(output, target) -> scalar`.
+        loss_fn: A callable `(output, target) -> scalar`. Its `reduction`
+            attribute, if it has one, must be `"mean"` or `"sum"`.
         epochs: The number of full passes over the data.
         verbose: If True, the loss of each epoch is printed.
         show_progress: If True, a tqdm progress bar is shown (or printed lines,
@@ -168,8 +196,14 @@ def train_loop(
             empty list when `validation_dataloader` is `None`.
 
     Raises:
-        ValueError: If an epoch processes no batches.
+        ValueError: If an epoch processes no batches, or if the reduction of
+            `loss_fn` is neither `"mean"` nor `"sum"`.
     """
+    reduction = getattr(loss_fn, "reduction", "mean")
+    if reduction not in ("mean", "sum"):
+        raise ValueError(
+            f"train_loop() needs a loss with reduction 'mean' or 'sum', got {reduction!r}."
+        )
     epoch_losses = []
     validation_losses = []
     model.train()
@@ -195,10 +229,10 @@ def train_loop(
             loss = loss_fn(output, y_batch)
             loss.backward()
             optimizer.step()
-            batch_losses.append(loss.item())
+            batch_losses.append((loss.item(), len(y_batch)))
         if not batch_losses:
             raise ValueError("No batches were processed in train_loop().")
-        avg = sum(batch_losses) / len(batch_losses)
+        avg = _combine_batch_losses(batch_losses, reduction)
         epoch_losses.append(avg)
         val_avg = None
         if validation_dataloader is not None:
@@ -209,11 +243,11 @@ def train_loop(
                     if device is not None:
                         X_val, y_val = X_val.to(device), y_val.to(device)
                     val_loss = loss_fn(model(X_val), y_val)
-                    val_batch_losses.append(val_loss.item())
+                    val_batch_losses.append((val_loss.item(), len(y_val)))
             model.train()
             if not val_batch_losses:
                 raise ValueError("No batches were processed in validation loop.")
-            val_avg = sum(val_batch_losses) / len(val_batch_losses)
+            val_avg = _combine_batch_losses(val_batch_losses, reduction)
             validation_losses.append(val_avg)
         done = epoch + 1
         elapsed = time.perf_counter() - start_time
@@ -310,10 +344,16 @@ def make_regression_loss_fn(loss_func, huber_delta: float, huber_reduction: str)
     if loss_name == "mae":
         return lambda output, target: nn.functional.l1_loss(output.squeeze(-1), target)
     if loss_name == "huber":
-        return lambda output, target: nn.functional.huber_loss(
-            output.squeeze(-1),
-            target,
-            reduction=huber_reduction,
-            delta=huber_delta,
-        )
+
+        def huber(output, target):
+            return nn.functional.huber_loss(
+                output.squeeze(-1),
+                target,
+                reduction=huber_reduction,
+                delta=huber_delta,
+            )
+
+        # `train_loop` reads the reduction to combine the batch losses of an epoch.
+        huber.reduction = huber_reduction
+        return huber
     raise ValueError(f"unknown regression loss {loss_name!r}")

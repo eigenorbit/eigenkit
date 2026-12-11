@@ -33,6 +33,7 @@ from ._seeding import isolated_rng
 from ._training import (
     make_dataloader,
     make_optimizer,
+    make_regression_loss_fn,
     predict_loop,
     train_loop,
     validate_optimizer_name,
@@ -153,16 +154,8 @@ class GenericRegressor(ModelAccessMixin, BaseQuantumRegressor):
     def _make_loss_fn(self) -> Callable:
         if callable(self.loss_func):
             return self.loss_func
-        loss_name = validate_regression_loss_config(
+        return make_regression_loss_fn(
             self.loss_func, self.huber_delta, self.huber_reduction
-        )
-        if loss_name == "mse":
-            return lambda out, tgt: nn.functional.mse_loss(out.squeeze(-1), tgt)
-        if loss_name == "mae":
-            return lambda out, tgt: nn.functional.l1_loss(out.squeeze(-1), tgt)
-        delta, reduction = self.huber_delta, self.huber_reduction
-        return lambda out, tgt: nn.functional.huber_loss(
-            out.squeeze(-1), tgt, reduction=reduction, delta=delta
         )
 
     @isolated_rng

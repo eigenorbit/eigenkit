@@ -283,6 +283,68 @@ class TestErrors:
         assert time.perf_counter() - start < 20
         assert len(spec.gates) == 3000 * 18
 
+    @staticmethod
+    def _doubling(levels, measure=False):
+        """A gate that holds the gate of the level below twice, `levels` deep."""
+        inner = QuantumCircuit(1, 1 if measure else 0)
+        inner.x(0)
+        if measure:
+            inner.measure(0, 0)
+        gate = inner.to_instruction() if measure else inner.to_gate()
+        for _ in range(levels):
+            level = QuantumCircuit(1, 1 if measure else 0)
+            bits = [0] if measure else []
+            level.append(gate, [0], bits)
+            level.append(gate, [0], bits)
+            gate = level.to_instruction() if measure else level.to_gate()
+        top = QuantumCircuit(1, 1 if measure else 0)
+        top.append(gate, [0], [0] if measure else [])
+        return top
+
+    @pytest.mark.parametrize("measure", [False, True])
+    def test_nested_gates_past_the_gate_limit_are_refused(self, measure, monkeypatch):
+        # Qiskit copies a gate with its definition at each append, so 12 levels
+        # are 4,096 instructions; a lower limit keeps the test fast.
+        import eigenkit.interop._qiskit as reader
+
+        monkeypatch.setattr(reader, "MAX_GATES", 1000)
+        with pytest.raises(ConversionError, match="more than"):
+            from_qiskit(self._doubling(12, measure))
+        assert len(from_qiskit(self._doubling(6, measure)).gates) >= 64
+
+    def test_gates_nested_too_deeply_are_an_error(self):
+        import sys
+
+        # Qiskit copies the whole chain at each level with `deepcopy`, which needs
+        # more stack than reading it, so the circuit is built with a higher limit.
+        limit = sys.getrecursionlimit()
+        sys.setrecursionlimit(20_000)
+        try:
+            gate = QuantumCircuit(1)
+            gate.x(0)
+            gate = gate.to_gate()
+            for _ in range(400):
+                level = QuantumCircuit(1)
+                level.append(gate, [0])
+                gate = level.to_gate()
+            circuit = QuantumCircuit(1)
+            circuit.append(gate, [0])
+        finally:
+            sys.setrecursionlimit(limit)
+        with pytest.raises(ConversionError, match="nested too deeply"):
+            from_qiskit(circuit)
+
+    def test_reading_gives_no_deprecation_warning(self):
+        import warnings
+
+        circuit = QuantumCircuit(2)
+        circuit.h(0)
+        circuit.cx(0, 1)
+        circuit.rz(0.3, 1)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", DeprecationWarning)
+            from_qiskit(circuit)
+
     def test_something_that_is_no_circuit_is_a_type_error(self):
         with pytest.raises(TypeError, match="expected a qiskit.QuantumCircuit"):
             from_qiskit(gates.XGate())

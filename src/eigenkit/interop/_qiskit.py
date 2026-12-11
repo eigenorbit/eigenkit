@@ -11,6 +11,8 @@ import re
 from ._expr import ConversionError, Expr, from_float, linear
 from ._library import Library
 from ._program import (
+    MAX_GATES,
+    TOO_MANY_GATES,
     Call,
     GateDef,
     Program,
@@ -41,6 +43,11 @@ class _Reader:
     def __init__(self, circuit, library: Library):
         self.library = library
         self.notes: list[str] = []
+        # Instructions read so far, those inside definitions included. Qiskit
+        # copies a gate and its definition each time it is appended, so a circuit
+        # of nested gates holds every level of them, and reading it takes as long
+        # as `replay` of the expansion would. This keeps the same limit.
+        self.calls = 0
         self.weight_index = {
             parameter: index for index, parameter in enumerate(circuit.parameters)
         }
@@ -94,6 +101,9 @@ class _Reader:
                 clbits[circuit.find_bit(bit).index] for bit in instruction.clbits
             )
             self._instruction(operation, targets, bits, out)
+            self.calls += 1
+            if self.calls > MAX_GATES:
+                raise ConversionError(TOO_MANY_GATES)
 
     def _instruction(self, operation, qubits: tuple, clbits: tuple, out: list) -> None:
         from qiskit.circuit import Barrier, ControlFlowOp, Delay, Measure, Reset
@@ -105,7 +115,9 @@ class _Reader:
                 f"control flow (`{name}`) is not supported: eigenkit has no gate "
                 "that depends on a measured bit"
             )
-        if getattr(operation, "condition", None) is not None:
+        # `_condition`, not `condition`: the property is deprecated in Qiskit 1.3
+        # and warns at every read. Qiskit 2 has neither.
+        if getattr(operation, "_condition", None) is not None:
             raise ConversionError(
                 f"the gate '{name}' has a classical condition, which is not "
                 "supported: eigenkit has no gate that depends on a measured bit"
@@ -260,12 +272,17 @@ def read_qiskit(circuit, portable: bool = True) -> Program:
     if circuit.global_phase != 0:
         reader._note_global_phase()
     body: list[Call] = []
-    reader.read(
-        circuit,
-        list(range(circuit.num_qubits)),
-        list(range(circuit.num_clbits)),
-        body,
-    )
+    try:
+        reader.read(
+            circuit,
+            list(range(circuit.num_qubits)),
+            list(range(circuit.num_clbits)),
+            body,
+        )
+    except RecursionError:
+        raise ConversionError(
+            "the gate definitions are nested too deeply to convert"
+        ) from None
     name = circuit.name
     program = Program(
         n_qubits=circuit.num_qubits,

@@ -69,7 +69,13 @@ class GenericRegressor(ModelAccessMixin, BaseQuantumRegressor):
             that it expects a 3-D tensor of shape `(batch, seq_len, in_features)`,
             so the windowed data must not be flattened. Default: `False`.
         loss_func: The loss: `"mse"`, `"mae"`, `"huber"`, or any callable
-            `(output, target) -> scalar_tensor`.
+            `(output, target) -> scalar_tensor`. The loss of each epoch is
+            combined from the batch losses by the `reduction` attribute of the
+            callable, which every `torch.nn` loss has; a callable without one
+            is taken to average over the rows of a batch. A callable that sums
+            over the rows needs the attribute set, for example
+            `loss = functools.partial(F.mse_loss, reduction="sum")` and then
+            `loss.reduction = "sum"`, where `F` is `torch.nn.functional`.
         huber_delta: The threshold of the Huber loss. It is ignored for the other
             losses.
         huber_reduction: The reduction of the Huber loss: `"mean"` or `"sum"`.
@@ -84,10 +90,10 @@ class GenericRegressor(ModelAccessMixin, BaseQuantumRegressor):
         random_state: The seed, applied before the first training step.
 
     Attributes:
-        train_losses_: The list of the average loss of each epoch, set by
-            `fit()`.
-        validation_losses_: The list of the validation loss of each epoch, set by
-            `fit()` when validation data is given.
+        train_losses_: The list of the average loss per row of each epoch, set
+            by `fit()`.
+        validation_losses_: The list of the validation loss per row of each
+            epoch, set by `fit()` when validation data is given.
 
     Example:
         ```python

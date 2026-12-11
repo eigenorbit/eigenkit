@@ -99,7 +99,12 @@ def test_regressor_validation_losses_recorded(reg_data):
         ("mse", "mean", lambda p, t: nn.functional.mse_loss(p, t)),
         ("mae", "mean", lambda p, t: nn.functional.l1_loss(p, t)),
         ("huber", "mean", lambda p, t: nn.functional.huber_loss(p, t)),
-        ("huber", "sum", lambda p, t: nn.functional.huber_loss(p, t, reduction="sum")),
+        # With "sum" the history is per row: the total divided by the row count.
+        (
+            "huber",
+            "sum",
+            lambda p, t: nn.functional.huber_loss(p, t, reduction="sum") / len(t),
+        ),
     ],
     ids=["mse", "mae", "huber-mean", "huber-sum"],
 )
@@ -110,7 +115,7 @@ def test_regressor_validation_loss_is_the_loss_on_the_whole_validation_set(
 
     Averaging the two batch losses with equal weights gave that batch as much
     weight as the 100 others, so the last validation loss differed from the
-    loss of the fitted model on the validation set.
+    loss per row of the fitted model on the validation set.
     """
     rng = np.random.default_rng(1)
     X = rng.normal(size=(300, 4)).astype(np.float32)

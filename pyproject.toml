@@ -312,6 +312,11 @@ source_modules = [
     "eigenkit.chemistry",
     "eigenkit.reservoir",
     "eigenkit.orthogonal",
+    # The OpenQASM reader needs no SDK.
+    "eigenkit.interop._expr",
+    "eigenkit.interop._program",
+    "eigenkit.interop._library",
+    "eigenkit.interop._qasm",
 ]
 forbidden_modules = ["torch", "pennylane", "qiskit", "braket", "sklearn", "qulacs", "perceval"]
 # eigenkit.orthogonal.torch is the torch ring of the orthogonal package, loaded

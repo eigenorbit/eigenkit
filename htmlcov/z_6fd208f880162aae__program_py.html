@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>Coverage for src/eigenkit/interop/_program.py: 97%</title>
+    <title>Coverage for src/eigenkit/interop/_program.py: 99%</title>
     <link rel="icon" sizes="32x32" href="favicon_32_cb_c827f16f.png">
     <link rel="stylesheet" href="style_cb_4667309f.css" type="text/css">
     <script src="coverage_html_cb_54cfdca1.js" defer></script>
@@ -12,7 +12,7 @@
     <div class="content">
         <h1>
             <span class="text">Coverage for </span><b>src<span class="sep">/</span>eigenkit<span class="sep">/</span>interop<span class="sep">/</span>_program.py</b>:
-            <span class="pc_cov">97%</span>
+            <span class="pc_cov">99%</span>
         </h1>
         <aside id="help_panel_wrapper">
             <input id="help_panel_state" type="checkbox">
@@ -56,10 +56,10 @@
         </aside>
         <h2>
             <span class="text">108 statements &nbsp;</span>
-            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">106<span class="text"> run</span></button>
-            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">2<span class="text"> missing</span></button>
+            <button type="button" class="run button_toggle_run" value="run" data-shortcut="r" title="Toggle lines run">107<span class="text"> run</span></button>
+            <button type="button" class="mis show_mis button_toggle_mis" value="mis" data-shortcut="m" title="Toggle lines missing">1<span class="text"> missing</span></button>
             <button type="button" class="exc show_exc button_toggle_exc" value="exc" data-shortcut="x" title="Toggle lines excluded">0<span class="text"> excluded</span></button>
-            <button type="button" class="par run show_par button_toggle_par" value="par" data-shortcut="p" title="Toggle lines partially run">2<span class="text"> partial</span></button>
+            <button type="button" class="par run show_par button_toggle_par" value="par" data-shortcut="p" title="Toggle lines partially run">1<span class="text"> partial</span></button>
         </h2>
         <p class="text">
             <a id="prevFileLink" class="nav" href="z_6fd208f880162aae__library_py.html">&#xab; prev</a> &nbsp; &nbsp;
@@ -67,7 +67,7 @@
             <a id="nextFileLink" class="nav" href="z_6fd208f880162aae__qasm_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-11 15:46 +0000
+            created at 2026-12-11 16:34 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -84,7 +84,7 @@
 <main id="source">
     <p class="pln"><span class="n"><a id="t1" href="#t1">1</a></span><span class="t"><span class="str">&quot;&quot;&quot;A circuit read from another format, as a list of `CircuitBuilder` calls.</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t2" href="#t2">2</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t3" href="#t3">3</a></span><span class="t"><span class="str">The OpenQASM 2.0 reader produces a `Program`. It keeps what the</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t3" href="#t3">3</a></span><span class="t"><span class="str">Both readers (OpenQASM 2.0 and Qiskit) produce a `Program`. It keeps what the</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t4" href="#t4">4</a></span><span class="t"><span class="str">source says, not the gates of the intermediate representation: one `Call` for</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t5" href="#t5">5</a></span><span class="t"><span class="str">each gate of the source, the gate definitions of the source, and its names.</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t6" href="#t6">6</a></span><span class="t"><span class="str">`replay` makes the calls on a `CircuitBuilder`.</span>&nbsp;</span><span class="r"></span></p>
@@ -196,7 +196,7 @@
     <p class="pln"><span class="n"><a id="t112" href="#t112">112</a></span><span class="t"><span class="com"># gates from 600 bytes of text, and forty are more than any memory holds.</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t113" href="#t113">113</a></span><span class="t"><span class="nam">MAX_GATES</span> <span class="op">=</span> <span class="num">1_000_000</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t114" href="#t114">114</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t115" href="#t115">115</a></span><span class="t"><span class="nam">_TOO_MANY_GATES</span> <span class="op">=</span> <span class="op">(</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t115" href="#t115">115</a></span><span class="t"><span class="nam">TOO_MANY_GATES</span> <span class="op">=</span> <span class="op">(</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t116" href="#t116">116</a></span><span class="t">    <span class="fst">f&quot;</span><span class="fst">the circuit has more than </span><span class="op">{</span><span class="nam">MAX_GATES</span><span class="op">:</span><span class="fst">,</span><span class="op">}</span><span class="fst"> gates, which is more than is converted</span><span class="fst">&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t117" href="#t117">117</a></span><span class="t"><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t118" href="#t118">118</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
@@ -278,7 +278,7 @@
     <p class="pln"><span class="n"><a id="t194" href="#t194">194</a></span><span class="t">        <span class="key">nonlocal</span> <span class="nam">made</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t195" href="#t195">195</a></span><span class="t">        <span class="nam">made</span> <span class="op">+=</span> <span class="num">1</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t196" href="#t196">196</a></span><span class="t">        <span class="key">if</span> <span class="nam">made</span> <span class="op">&gt;</span> <span class="nam">MAX_GATES</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run"><span class="n"><a id="t197" href="#t197">197</a></span><span class="t">            <span class="key">raise</span> <span class="nam">ConversionError</span><span class="op">(</span><span class="nam">_TOO_MANY_GATES</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t197" href="#t197">197</a></span><span class="t">            <span class="key">raise</span> <span class="nam">ConversionError</span><span class="op">(</span><span class="nam">TOO_MANY_GATES</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t198" href="#t198">198</a></span><span class="t">        <span class="nam">angles</span> <span class="op">=</span> <span class="op">[</span><span class="nam">evaluate</span><span class="op">(</span><span class="nam">angle</span><span class="op">,</span> <span class="nam">names</span><span class="op">,</span> <span class="nam">weights</span><span class="op">)</span> <span class="key">for</span> <span class="nam">angle</span> <span class="key">in</span> <span class="nam">call</span><span class="op">.</span><span class="nam">angles</span><span class="op">]</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t199" href="#t199">199</a></span><span class="t">        <span class="key">for</span> <span class="nam">angle</span> <span class="key">in</span> <span class="nam">angles</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t200" href="#t200">200</a></span><span class="t">            <span class="key">if</span> <span class="nam">isinstance</span><span class="op">(</span><span class="nam">angle</span><span class="op">,</span> <span class="op">(</span><span class="nam">int</span><span class="op">,</span> <span class="nam">float</span><span class="op">)</span><span class="op">)</span> <span class="key">and</span> <span class="key">not</span> <span class="nam">_is_finite</span><span class="op">(</span><span class="nam">angle</span><span class="op">)</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
@@ -294,12 +294,12 @@
     <p class="run"><span class="n"><a id="t210" href="#t210">210</a></span><span class="t">                <span class="nam">run</span><span class="op">(</span><span class="nam">inner</span><span class="op">,</span> <span class="nam">inner_names</span><span class="op">,</span> <span class="nam">inner_qubits</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t211" href="#t211">211</a></span><span class="t">        <span class="key">elif</span> <span class="nam">call</span><span class="op">.</span><span class="nam">name</span> <span class="op">==</span> <span class="str">&quot;measure&quot;</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t212" href="#t212">212</a></span><span class="t">            <span class="nam">builder</span><span class="op">.</span><span class="nam">measure</span><span class="op">(</span><span class="nam">qubits</span><span class="op">[</span><span class="num">0</span><span class="op">]</span><span class="op">,</span> <span class="nam">call</span><span class="op">.</span><span class="nam">data</span><span class="op">[</span><span class="num">0</span><span class="op">]</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
-    <p class="par run show_par"><span class="n"><a id="t213" href="#t213">213</a></span><span class="t">        <span class="key">elif</span> <span class="nam">call</span><span class="op">.</span><span class="nam">name</span> <span class="op">==</span> <span class="str">&quot;unitary&quot;</span><span class="op">:</span>&nbsp;</span><span class="r"><span class="annotate short">213&#x202F;&#x219B;&#x202F;214</span><span class="annotate long">line 213 didn't jump to line 214 because the condition on line 213 was never true</span></span></p>
-    <p class="mis show_mis"><span class="n"><a id="t214" href="#t214">214</a></span><span class="t">            <span class="nam">builder</span><span class="op">.</span><span class="nam">unitary</span><span class="op">(</span><span class="nam">call</span><span class="op">.</span><span class="nam">data</span><span class="op">[</span><span class="num">0</span><span class="op">]</span><span class="op">,</span> <span class="op">*</span><span class="nam">qubits</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t213" href="#t213">213</a></span><span class="t">        <span class="key">elif</span> <span class="nam">call</span><span class="op">.</span><span class="nam">name</span> <span class="op">==</span> <span class="str">&quot;unitary&quot;</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run"><span class="n"><a id="t214" href="#t214">214</a></span><span class="t">            <span class="nam">builder</span><span class="op">.</span><span class="nam">unitary</span><span class="op">(</span><span class="nam">call</span><span class="op">.</span><span class="nam">data</span><span class="op">[</span><span class="num">0</span><span class="op">]</span><span class="op">,</span> <span class="op">*</span><span class="nam">qubits</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t215" href="#t215">215</a></span><span class="t">        <span class="key">else</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t216" href="#t216">216</a></span><span class="t">            <span class="nam">getattr</span><span class="op">(</span><span class="nam">builder</span><span class="op">,</span> <span class="nam">call</span><span class="op">.</span><span class="nam">name</span><span class="op">)</span><span class="op">(</span><span class="op">*</span><span class="nam">angles</span><span class="op">,</span> <span class="op">*</span><span class="nam">qubits</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="par run show_par"><span class="n"><a id="t217" href="#t217">217</a></span><span class="t">        <span class="key">if</span> <span class="nam">len</span><span class="op">(</span><span class="nam">builder</span><span class="op">)</span> <span class="op">&gt;</span> <span class="nam">MAX_GATES</span><span class="op">:</span>  <span class="com"># one call can add several gates</span>&nbsp;</span><span class="r"><span class="annotate short">217&#x202F;&#x219B;&#x202F;218</span><span class="annotate long">line 217 didn't jump to line 218 because the condition on line 217 was never true</span></span></p>
-    <p class="mis show_mis"><span class="n"><a id="t218" href="#t218">218</a></span><span class="t">            <span class="key">raise</span> <span class="nam">ConversionError</span><span class="op">(</span><span class="nam">_TOO_MANY_GATES</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
+    <p class="mis show_mis"><span class="n"><a id="t218" href="#t218">218</a></span><span class="t">            <span class="key">raise</span> <span class="nam">ConversionError</span><span class="op">(</span><span class="nam">TOO_MANY_GATES</span><span class="op">)</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t219" href="#t219">219</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t220" href="#t220">220</a></span><span class="t">    <span class="key">for</span> <span class="nam">call</span> <span class="key">in</span> <span class="nam">program</span><span class="op">.</span><span class="nam">body</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t221" href="#t221">221</a></span><span class="t">        <span class="key">try</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
@@ -322,7 +322,7 @@
             <a class="nav" href="z_6fd208f880162aae__qasm_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.17.5">coverage.py v7.17.5</a>,
-            created at 2026-12-11 15:46 +0000
+            created at 2026-12-11 16:34 +0000
         </p>
     </div>
 </footer>

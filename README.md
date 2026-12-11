@@ -129,10 +129,10 @@
 | src/eigenkit/torch/estimators/\_\_init\_\_.py          |       10 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/torch/estimators/\_nn.py                  |       59 |        2 |       24 |        2 |     95% |  104, 121 |
 | src/eigenkit/torch/estimators/\_seeding.py             |       15 |        1 |        4 |        1 |     89% |        44 |
-| src/eigenkit/torch/estimators/\_training.py            |      112 |        8 |       52 |       10 |     89% |29, 62, 69, 200, 215, 227-\>248, 241-\>248, 249, 307, 319 |
+| src/eigenkit/torch/estimators/\_training.py            |      125 |        6 |       56 |        8 |     92% |29, 62, 69, 278-\>299, 292-\>299, 300, 358, 376 |
 | src/eigenkit/torch/estimators/baselines.py             |       61 |        0 |       16 |        0 |    100% |           |
 | src/eigenkit/torch/estimators/custom.py                |      148 |        2 |       18 |        4 |     96% |44-\>43, 46, 60-\>62, 217 |
-| src/eigenkit/torch/estimators/generic.py               |      225 |        6 |       46 |        4 |     96% |201-\>203, 241, 315-316, 515-\>517, 563, 656-657 |
+| src/eigenkit/torch/estimators/generic.py               |      219 |        6 |       42 |        4 |     96% |200-\>202, 240, 314-315, 514-\>516, 562, 655-656 |
 | src/eigenkit/torch/estimators/hqnc.py                  |       98 |        1 |        8 |        0 |     99% |       180 |
 | src/eigenkit/torch/estimators/hqnr.py                  |       86 |        2 |        8 |        2 |     96% |154, 162-\>167, 222 |
 | src/eigenkit/torch/estimators/recurrent\_hqnc.py       |      146 |        5 |       44 |        6 |     94% |131, 133, 175, 193-\>195, 310, 312 |
@@ -147,7 +147,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **18712** |  **793** | **6584** |  **520** | **94%** |           |
+| **TOTAL**                                              | **18719** |  **791** | **6584** |  **518** | **95%** |           |
 
 
 ## Setup coverage badge

@@ -423,6 +423,89 @@ def test_saved_model_with_a_router_provider_loads(fake_client, tmp_path):
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.parametrize("estimator", ["GenericRegressor", "GenericClassifier"])
+def test_generic_estimator_with_a_router_layer_fits_saves_and_loads(
+    fake_client, tmp_path, estimator
+):
+    # `fit` and `load(path, model=net)` copy the model they are given, and the
+    # copy reached the open HTTP client of the router backend: "cannot pickle
+    # '_thread.RLock' object". The stand-in backend runs on the reference
+    # simulator, so no job is sent, and its compiled circuits hold an RLock as
+    # the real client's HTTP client does.
+    result = _run(
+        f"""
+        import copy
+        import threading
+
+        import numpy as np
+        import torch
+        from torch import nn
+
+        import eigenkit
+        import eigenorbit_router_client
+        from eigenkit.configs import NumpyConfig
+        from eigenkit.torch.estimators import {estimator} as Estimator
+
+
+        _NumpyBackend = type(NumpyConfig().make_backend())
+
+
+        class _RouterLikeBackend(_NumpyBackend):
+            # Its compiled circuits hold a lock, as the router's HTTP client does.
+            def compile(self, spec, observables):
+                compiled = super().compile(spec, observables)
+                compiled._http = threading.RLock()
+                return compiled
+
+
+        eigenorbit_router_client.RouterConfig.make_backend = (
+            lambda self: _RouterLikeBackend()
+        )
+
+
+        def make_net():
+            return nn.Sequential(
+                eigenkit.Basic(
+                    n_qubits=2,
+                    depth=1,
+                    provider=eigenorbit_router_client.RouterConfig(device="braket/sv1"),
+                ),
+                nn.Linear(2, {1 if estimator == "GenericRegressor" else 2}),
+            )
+
+
+        rng = np.random.default_rng(0)
+        X = rng.uniform(size=(12, 2)).astype(np.float32)
+        y = {"X.sum(axis=1)" if estimator == "GenericRegressor" else "np.array([0, 1] * 6)"}
+
+        net = make_net()
+        compiled = net[0].circuit._inner.compiled
+        try:
+            copy.deepcopy(compiled)
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("the stand-in handle must refuse deepcopy")
+
+        model = Estimator(model=net, epochs=2, batch_size=4, show_progress=False)
+        model.fit(X, y)
+        path = {str(tmp_path / "router.eigenkit")!r}
+        model.save(path)
+
+        template = make_net()
+        template_weights = copy.deepcopy(template.state_dict())
+        loaded = Estimator.load(path, model=template)
+        np.testing.assert_array_equal(loaded.predict(X), model.predict(X))
+        # The saved weights go into a copy: the model passed to `load` is unchanged.
+        assert loaded.model_ is not template
+        for key, value in template.state_dict().items():
+            assert torch.equal(value, template_weights[key]), key
+        """,
+        fake_client,
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_unknown_provider_config_lists_router_config():
     from eigenkit.qml._serialization import (
         SerializationError,

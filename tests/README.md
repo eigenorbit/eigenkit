@@ -14,7 +14,7 @@ which layer it is allowed to depend on.
 | `chemistry/` | Fermionic operators, Jordan-Wigner / Bravyi-Kitaev mappings, UCCSD, molecules, VQE. |
 | `optimization/` | QUBO/Ising problems and QAOA. |
 | `reservoir/` | Quantum reservoir computing and its backend parity. |
-| `interop/` | Circuits from OpenQASM 2.0: the reader against the matrices and states of Qiskit. |
+| `interop/` | Circuits from OpenQASM 2.0 and Qiskit: the readers against the matrices and states of Qiskit. |
 | `datasets/` | Bundled loaders, the synthetic generators, the cache, and EDA. |
 | `benchmark/` | The model-comparison harness: baselines, metrics, results, seeding. |
 | `integration/` | End-to-end workflows that need real hardware — currently the GPU/CUDA sweep. |

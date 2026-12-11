@@ -53,6 +53,11 @@ means changing one argument.
 - **Two ways to build a circuit.** Gate by gate with `CircuitBuilder`, or from
   ready-made blocks: encodings, variational layers, data re-uploading. Both
   produce the same circuit representation.
+- **Bring the circuit you have.** `eigenkit-convert circuit.qasm`
+  turns an OpenQASM 2.0 file into Python source for `CircuitBuilder`, gate for
+  gate and with your names; `eigenkit.interop.to_code` does the same for a
+  Qiskit circuit. See
+  [From Qiskit and OpenQASM](https://docs.kit.eigenorbit.com/user-guide/from-qiskit/).
 - **Fits the classical stack.** A circuit is a numpy function or a PyTorch
   `nn.Module`, and the ready-made models follow scikit-learn's `fit`/`predict`.
 - **Algorithms.** Machine learning: hybrid neural networks, quantum kernels with

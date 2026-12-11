@@ -25,7 +25,8 @@ from ._program import (
 # The name that Qiskit gives a circuit made without one.
 _AUTOMATIC_NAME = re.compile(r"circuit-\d+")
 _STANDARD_MODULE = "qiskit.circuit.library.standard_gates"
-# A matrix gate may act on this many qubits: a matrix of 4,096 numbers.
+# A matrix gate may act on this many qubits: 4,096 numbers, each of which is
+# written into the converted source.
 MAX_MATRIX_QUBITS = 6
 
 

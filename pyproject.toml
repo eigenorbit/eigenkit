@@ -172,6 +172,10 @@ all = [
     "eigenkit[torch,pennylane,qiskit,braket,iqm,tensorcircuit,cudaquantum,qulacs,qsim,router,benchmark,datasets,chemistry,qml,viz]",
 ]
 
+# `eigenkit-convert circuit.qasm` is `python -m eigenkit.convert circuit.qasm`.
+[project.scripts]
+eigenkit-convert = "eigenkit.convert:main"
+
 [project.urls]
 Homepage = "https://eigenorbit.com"
 Documentation = "https://docs.kit.eigenorbit.com"
@@ -312,12 +316,13 @@ source_modules = [
     "eigenkit.chemistry",
     "eigenkit.reservoir",
     "eigenkit.orthogonal",
-    # The OpenQASM reader needs no SDK. Only
+    # The OpenQASM reader and the code writer need no SDK. Only
     # eigenkit.interop._qiskit imports Qiskit, inside its functions.
     "eigenkit.interop._expr",
     "eigenkit.interop._program",
     "eigenkit.interop._library",
     "eigenkit.interop._qasm",
+    "eigenkit.interop._codegen",
 ]
 forbidden_modules = ["torch", "pennylane", "qiskit", "braket", "sklearn", "qulacs", "perceval"]
 # eigenkit.orthogonal.torch is the torch ring of the orthogonal package, loaded

@@ -235,10 +235,9 @@ def _weights(circuit) -> tuple[WeightGroup, ...]:
         parameter = parameters[position]
         vector = getattr(parameter, "vector", None)
         if vector is not None:
-            run = parameters[position : position + len(vector)]
-            if [getattr(p, "index", None) for p in run] == list(range(len(vector))) and (
-                all(getattr(p, "vector", None) is vector for p in run)
-            ):
+            # By the elements, not `is`: Qiskit 2.5 makes a new vector object at
+            # each access, and two vectors with one name have different elements.
+            if parameters[position : position + len(vector)] == list(vector):
                 groups.append(WeightGroup(vector.name, len(vector)))
                 position += len(vector)
                 continue

@@ -1,0 +1,139 @@
+"""Angle expressions of a circuit that is being read.
+
+An angle is kept as a small tree, not as a number, so that a gate definition can
+use its own parameters (`theta / 2`). `evaluate` computes the tree.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Mapping, Sequence, Union
+
+
+class ConversionError(ValueError):
+    """A circuit, or a part of it, cannot be converted to eigenkit."""
+
+
+@dataclass(frozen=True)
+class Num:
+    """A number, an `int` or a `float` as the source wrote it."""
+
+    value: int | float
+
+
+@dataclass(frozen=True)
+class Pi:
+    """The constant pi."""
+
+
+@dataclass(frozen=True)
+class Name:
+    """A parameter of the gate definition that the expression is in."""
+
+    id: str
+
+
+@dataclass(frozen=True)
+class Weight:
+    """The trainable weight of the circuit at `index`."""
+
+    index: int
+
+
+@dataclass(frozen=True)
+class Neg:
+    """The negation of `operand`."""
+
+    operand: "Expr"
+
+
+@dataclass(frozen=True)
+class BinOp:
+    """`left op right`, where `op` is one of `+`, `-`, `*`, `/` and `^`."""
+
+    op: str
+    left: "Expr"
+    right: "Expr"
+
+
+@dataclass(frozen=True)
+class Func:
+    """A function of OpenQASM 2.0 applied to `operand`."""
+
+    name: str
+    operand: "Expr"
+
+
+Expr = Union[Num, Pi, Name, Weight, Neg, BinOp, Func]
+
+# OpenQASM 2.0 name -> the function of `math` with the same meaning.
+FUNCTIONS: dict[str, str] = {
+    "sin": "sin",
+    "cos": "cos",
+    "tan": "tan",
+    "exp": "exp",
+    "ln": "log",
+    "sqrt": "sqrt",
+}
+
+
+def evaluate(expr: Expr, names: Mapping[str, object], weights: Sequence):
+    """Compute `expr` as a number, or as a parameter expression of eigenkit when it
+    reads a weight.
+
+    Args:
+        expr: The expression.
+        names: The value of every `Name` in it.
+        weights: The weight references of the circuit, indexed by `Weight.index`.
+
+    Returns:
+        A number, or an eigenkit `Parameter`.
+    """
+    if isinstance(expr, Num):
+        return expr.value
+    if isinstance(expr, Pi):
+        return math.pi
+    if isinstance(expr, Name):
+        return names[expr.id]
+    if isinstance(expr, Weight):
+        return weights[expr.index]
+    if isinstance(expr, Neg):
+        return -evaluate(expr.operand, names, weights)
+    if isinstance(expr, Func):
+        value = evaluate(expr.operand, names, weights)
+        try:
+            return getattr(math, FUNCTIONS[expr.name])(value)
+        except (TypeError, ValueError, OverflowError) as error:
+            raise ConversionError(
+                f"cannot compute {expr.name}({value!r}): {error}"
+            ) from error
+    left = evaluate(expr.left, names, weights)
+    right = evaluate(expr.right, names, weights)
+    if (
+        expr.op == "^"
+        and isinstance(left, int)
+        and isinstance(right, int)
+        and right > 0
+        and left.bit_length() * right > _LARGEST_POWER_BITS
+    ):
+        # Python would compute the whole integer, however long that takes.
+        raise ConversionError(f"cannot compute {left} ^ {right}: the result is too large")
+    try:
+        if expr.op == "+":
+            return left + right
+        if expr.op == "-":
+            return left - right
+        if expr.op == "*":
+            return left * right
+        if expr.op == "/":
+            return left / right
+        return left**right
+    except (TypeError, ZeroDivisionError, OverflowError) as error:
+        raise ConversionError(
+            f"cannot compute {left!r} {expr.op} {right!r}: {error}"
+        ) from error
+
+
+# An integer power may have this many bits, which is already past any float.
+_LARGEST_POWER_BITS = 1024

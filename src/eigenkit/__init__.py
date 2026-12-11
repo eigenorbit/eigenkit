@@ -60,6 +60,7 @@ _LAZY_SUBMODULES = {
     "benchmark",
     "chemistry",
     "datasets",
+    "interop",
     "optimization",
     "qml",
     "reservoir",

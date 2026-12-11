@@ -59,6 +59,7 @@ flowchart TB
     TORCHR["<b>torch/</b> &nbsp;(torch extra)<br/>TorchCircuit nn.Module · layers<br/>hybrid estimators"]
     PHOT["<b>photonics/</b> &nbsp;(perceval extra)<br/>PhotonicCircuitSpec · PercevalBackend<br/>photonic parameter-shift · Quandela Cloud"]
     ORTH["<b>orthogonal/</b> &nbsp;(numpy)<br/>Topology · orthogonal_matrix<br/>RBSNetwork · UnaryLoader"]
+    INTR["<b>interop/</b> &nbsp;(numpy)<br/>from_qasm<br/>OpenQASM 2.0 reader"]
 
     DATA --> CONS --> RUN
     PROV --> RUN
@@ -75,13 +76,14 @@ flowchart TB
     TORCHR --> RUN
     PHOT -. "Parameter tree" .-> DATA
     ORTH --> CONS
+    INTR --> CONS
 
     classDef core stroke:#5c6bc0,stroke-width:2px;
     classDef ring stroke:#e65100,stroke-width:2px;
     classDef sim stroke:#00897b,stroke-width:2px;
     class DATA,CONS,PROV,RUN,IFACE core;
     class NPB sim;
-    class BACK,OPT,CHEM,ALGR,RESR,QMLR,TORCHR,PHOT,ORTH ring;
+    class BACK,OPT,CHEM,ALGR,RESR,QMLR,TORCHR,PHOT,ORTH,INTR ring;
 ```
 
 Two additional packages provide utilities for working with quantum models

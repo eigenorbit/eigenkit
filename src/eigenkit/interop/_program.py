@@ -2,8 +2,10 @@
 
 Both readers (OpenQASM 2.0 and Qiskit) produce a `Program`. It keeps what the
 source says, not the gates of the intermediate representation: one `Call` for
-each gate of the source, the gate definitions of the source, and its names.
-`replay` makes the calls on a `CircuitBuilder`.
+each gate of the source, the gate definitions of the source, and its names. Two
+functions consume it. `replay` makes the calls on a `CircuitBuilder`, and
+`eigenkit.interop._codegen.render` writes them as Python source. Both go through
+the same calls, so the source builds the circuit that `replay` builds.
 """
 
 from __future__ import annotations

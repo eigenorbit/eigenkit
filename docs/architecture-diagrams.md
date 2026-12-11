@@ -59,7 +59,7 @@ flowchart TB
     TORCHR["<b>torch/</b> &nbsp;(torch extra)<br/>TorchCircuit nn.Module · layers<br/>hybrid estimators"]
     PHOT["<b>photonics/</b> &nbsp;(perceval extra)<br/>PhotonicCircuitSpec · PercevalBackend<br/>photonic parameter-shift · Quandela Cloud"]
     ORTH["<b>orthogonal/</b> &nbsp;(numpy)<br/>Topology · orthogonal_matrix<br/>RBSNetwork · UnaryLoader"]
-    INTR["<b>interop/</b> &nbsp;(numpy; Qiskit = extra)<br/>from_qasm · from_qiskit<br/>OpenQASM 2.0 reader"]
+    INTR["<b>interop/</b> &nbsp;(numpy; Qiskit = extra)<br/>to_code · from_qasm · from_qiskit<br/>OpenQASM 2.0 reader"]
 
     DATA --> CONS --> RUN
     PROV --> RUN

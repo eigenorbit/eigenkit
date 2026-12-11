@@ -111,6 +111,7 @@ nav:
     - Reuploading: user-guide/reuploading.md
     - Observables: user-guide/observables.md
     - Circuit Builder: user-guide/circuit-builder.md
+    - From Qiskit and OpenQASM: user-guide/from-qiskit.md
     - Interfaces (numpy and torch): user-guide/interfaces.md
     - Providers: user-guide/providers.md
     - QPU and Cloud: user-guide/qpu.md

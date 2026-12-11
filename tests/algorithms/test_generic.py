@@ -93,6 +93,53 @@ def test_regressor_validation_losses_recorded(reg_data):
     assert len(reg.validation_losses_) == 2
 
 
+@pytest.mark.parametrize(
+    "loss_func, huber_reduction, full_set_loss",
+    [
+        ("mse", "mean", lambda p, t: nn.functional.mse_loss(p, t)),
+        ("mae", "mean", lambda p, t: nn.functional.l1_loss(p, t)),
+        ("huber", "mean", lambda p, t: nn.functional.huber_loss(p, t)),
+        # With "sum" the history is per row: the total divided by the row count.
+        (
+            "huber",
+            "sum",
+            lambda p, t: nn.functional.huber_loss(p, t, reduction="sum") / len(t),
+        ),
+    ],
+    ids=["mse", "mae", "huber-mean", "huber-sum"],
+)
+def test_regressor_validation_loss_is_the_loss_on_the_whole_validation_set(
+    loss_func, huber_reduction, full_set_loss
+):
+    """106 validation rows in batches of 100 leave a final batch of 6 rows.
+
+    Averaging the two batch losses with equal weights gave that batch as much
+    weight as the 100 others, so the last validation loss differed from the
+    loss per row of the fitted model on the validation set.
+    """
+    rng = np.random.default_rng(1)
+    X = rng.normal(size=(300, 4)).astype(np.float32)
+    y = (X.sum(axis=1) * 5).astype(np.float32)
+    X_val = rng.normal(size=(106, 4)).astype(np.float32)
+    y_val = (X_val.sum(axis=1) * 5).astype(np.float32)
+    y_val[-6:] += 40  # the rows of the short final batch are far off
+    reg = GenericRegressor(
+        model=_reg_net(),
+        in_features=4,
+        loss_func=loss_func,
+        huber_reduction=huber_reduction,
+        epochs=3,
+        batch_size=100,
+        show_progress=False,
+    )
+    reg.fit(X, y, X_val=X_val, y_val=y_val)
+
+    expected = full_set_loss(
+        torch.as_tensor(reg.predict(X_val)), torch.as_tensor(y_val)
+    ).item()
+    assert reg.validation_losses_[-1] == pytest.approx(expected, rel=1e-5)
+
+
 def test_regressor_predict_before_fit_raises():
     reg = GenericRegressor(model=_reg_net())
     with pytest.raises(NotFittedError):

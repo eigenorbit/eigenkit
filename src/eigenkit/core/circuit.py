@@ -19,6 +19,8 @@ is in the PyTorch package (`eigenkit.torch`).
 
 from __future__ import annotations
 
+import copy
+import pickle
 from typing import Any, Literal, Sequence, Union
 
 import numpy as np
@@ -155,6 +157,29 @@ def _reject_empty(observables: list[Observable]) -> None:
             )
 
 
+def _try_deepcopy(value: Any, memo: dict[int, Any]) -> tuple[Any, bool]:
+    """Deep-copy `value`, or report that it cannot be copied.
+
+    The copy is made against a scratch copy of `memo`, which is merged back
+    only on success: a failed attempt must not leave half-made copies in the
+    memo, where later references to the same objects would pick them up.
+    """
+    scratch = dict(memo)
+    try:
+        copied = copy.deepcopy(value, scratch)
+    except (TypeError, pickle.PicklingError, copy.Error):
+        return None, False
+    # `deepcopy` keeps the objects it must hold alive in a list stored under
+    # the id of the memo itself. Move that list to the real memo's own key:
+    # merged under the scratch memo's id, it would be returned as the "copy" of
+    # whatever object later reuses that id.
+    keep_alive = scratch.pop(id(scratch), None)
+    memo.update(scratch)
+    if keep_alive:
+        memo.setdefault(id(memo), []).extend(keep_alive)
+    return copied, True
+
+
 class Circuit:
     """A compiled circuit, ready to evaluate.
 
@@ -245,6 +270,33 @@ class Circuit:
         # Cache of `(gate_index, shift_value)` -> angle-shifted compiled circuit,
         # lazily populated on the first backward pass through chain-rule.
         self._chain_rule_cache: dict[tuple[int, float], CompiledCircuit] = {}
+
+    # ---- copying ----
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> Circuit:
+        """Return a deep copy, sharing the backend handles that cannot be copied.
+
+        `provider` and `compiled` are handles to a backend, and some of them hold
+        objects that `copy.deepcopy` refuses, such as the open HTTP client of a
+        remote provider. Such a handle is shared between the circuit and its
+        copy. Sharing is safe because neither stores weights: the weights are
+        passed at each call. Each handle that can be copied is copied, as are
+        all the other attributes, so `copy.deepcopy` of a model holding this
+        circuit works with every provider. A cache of shifted circuits that
+        cannot be copied starts empty in the copy, and the first backward pass
+        fills it again.
+        """
+        new = object.__new__(type(self))
+        memo[id(self)] = new
+        for name, value in vars(self).items():
+            if name in ("provider", "compiled", "_chain_rule_cache"):
+                copied, ok = _try_deepcopy(value, memo)
+                if not ok:
+                    copied = {} if name == "_chain_rule_cache" else value
+            else:
+                copied = copy.deepcopy(value, memo)
+            setattr(new, name, copied)
+        return new
 
     # ---- dispatch ----
 

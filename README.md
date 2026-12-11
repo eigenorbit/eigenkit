@@ -4,7 +4,7 @@
 
 | Name                                                   |    Stmts |     Miss |   Branch |   BrPart |   Cover |   Missing |
 |------------------------------------------------------- | -------: | -------: | -------: | -------: | ------: | --------: |
-| src/eigenkit/\_\_init\_\_.py                           |       38 |       10 |        8 |        1 |     72% |149-158, 168, 197-203 |
+| src/eigenkit/\_\_init\_\_.py                           |       38 |       10 |        8 |        1 |     72% |150-159, 169, 198-204 |
 | src/eigenkit/\_deprecation.py                          |       10 |        0 |        2 |        0 |    100% |           |
 | src/eigenkit/algorithms/\_\_init\_\_.py                |       11 |        2 |        2 |        1 |     77% |    41, 45 |
 | src/eigenkit/algorithms/\_hamiltonian\_sim.py          |      119 |        0 |       46 |        0 |    100% |           |
@@ -58,7 +58,7 @@
 | src/eigenkit/core/draw\_mpl.py                         |      338 |        4 |      110 |        2 |     99% |239, 367-368, 683 |
 | src/eigenkit/core/input\_maps.py                       |       30 |        0 |        8 |        1 |     97% |  95-\>102 |
 | src/eigenkit/core/interfaces.py                        |       23 |        8 |        6 |        2 |     59% |94, 112-117, 123 |
-| src/eigenkit/core/ir.py                                |      333 |        5 |      138 |        5 |     98% |354, 732, 768, 799, 1173 |
+| src/eigenkit/core/ir.py                                |      333 |        4 |      138 |        4 |     98% |732, 768, 799, 1173 |
 | src/eigenkit/core/noise.py                             |       77 |        0 |       34 |        0 |    100% |           |
 | src/eigenkit/core/observables.py                       |       84 |        5 |       30 |        5 |     91% |123, 130, 137, 142, 152 |
 | src/eigenkit/core/optimizers.py                        |       52 |        1 |       12 |        1 |     97% |       151 |
@@ -73,6 +73,11 @@
 | src/eigenkit/datasets/\_registry.py                    |       22 |        0 |        2 |        0 |    100% |           |
 | src/eigenkit/datasets/\_synthetic.py                   |      168 |        3 |       64 |        3 |     97% |148, 348, 352 |
 | src/eigenkit/datasets/eda.py                           |      461 |       68 |      168 |       27 |     81% |156, 160, 163, 174, 180, 237-240, 278, 306, 326-\>330, 333-\>337, 399, 441, 453, 534, 545, 562, 577, 597-603, 675, 682-686, 752, 806-816, 879-887, 906-913, 929-931, 947-949, 966, 1035 |
+| src/eigenkit/interop/\_\_init\_\_.py                   |        8 |        0 |        0 |        0 |    100% |           |
+| src/eigenkit/interop/\_expr.py                         |       64 |        1 |       22 |        1 |     98% |       100 |
+| src/eigenkit/interop/\_library.py                      |       66 |        0 |       22 |        0 |    100% |           |
+| src/eigenkit/interop/\_program.py                      |      108 |        2 |       34 |        2 |     97% |  214, 218 |
+| src/eigenkit/interop/\_qasm.py                         |      289 |        8 |      134 |       10 |     96% |108, 183, 189-\>193, 210-\>212, 221-222, 237, 238-\>218, 296, 309, 325 |
 | src/eigenkit/optimization/\_\_init\_\_.py              |        3 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/optimization/problems.py                  |       82 |        1 |       24 |        2 |     97% |91, 221-\>223 |
 | src/eigenkit/optimization/qaoa.py                      |       59 |        2 |       16 |        1 |     93% |   183-187 |
@@ -142,7 +147,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **18177** |  **783** | **6372** |  **508** | **94%** |           |
+| **TOTAL**                                              | **18712** |  **793** | **6584** |  **520** | **94%** |           |
 
 
 ## Setup coverage badge

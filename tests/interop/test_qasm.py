@@ -325,7 +325,7 @@ class TestErrors:
             (HEADER + "qreg q[1];\nrx(1e400) q[0];", "not a finite number"),
             (HEADER + "qreg q[1];\nrx((0-1)^0.5) q[0];", "cannot add the gate rx"),
             (HEADER + "gate g a { g a; }\nqreg q[1];", "line 3: the gate 'g' is not"),
-            (HEADER + "qreg q[1]; /* x q[0];", "line 3: expected a statement"),
+            (HEADER + "qreg q[1]; /* x q[0];", "line 3: the comment is not closed"),
             (HEADER + "qreg q[0];", "line 3: the register 'q' has no bits"),
             ("", "line 1: an OpenQASM 2.0 program starts with"),
             ("OPENQASM", "line 1: expected the version after `OPENQASM`"),
@@ -364,3 +364,95 @@ def test_openqasm_written_by_pennylane_gives_the_state_of_pennylane():
     pivot = np.argmax(np.abs(expected))
     phase = actual[pivot] / expected[pivot]
     np.testing.assert_allclose(actual, phase * expected, atol=1e-9)
+
+
+class TestSmallTextsThatAskForTooMuch:
+    """A few hundred bytes must not be able to take all the memory or the time of
+    the process that reads them. Each of these is refused with a ConversionError."""
+
+    def test_definitions_that_double_the_gates_at_every_level(self):
+        levels = "".join(
+            f"gate g{k} a {{ g{k - 1} a; g{k - 1} a; }}\n" for k in range(1, 41)
+        )
+        source = HEADER + "gate g0 a { h a; }\n" + levels + "qreg q[1];\ng40 q[0];\n"
+        assert len(source) < 2000
+        with pytest.raises(ConversionError, match="more than 1,000,000 gates"):
+            from_qasm(source)
+
+    @pytest.mark.parametrize(
+        "declaration, what",
+        [
+            ("qreg q[100000000];\nh q;", "qubits"),
+            ("qreg a[60000];\nqreg b[60000];", "qubits"),
+            ("qreg q[1];\ncreg c[100000000];", "classical bits"),
+        ],
+    )
+    def test_registers_larger_than_any_device(self, declaration, what):
+        with pytest.raises(ConversionError, match=f"more than 100,000 {what}"):
+            from_qasm(HEADER + declaration)
+
+    def test_a_register_of_the_largest_size_is_read(self):
+        spec = from_qasm(HEADER + "qreg q[100000];\nx q[99999];")
+        assert spec.n_qubits == 100_000
+
+    @pytest.mark.parametrize(
+        "statement",
+        ["qreg q[" + "9" * 5000 + "];", "qreg q[1];\nrx(" + "9" * 5000 + ") q[0];"],
+    )
+    def test_a_number_of_thousands_of_digits(self, statement):
+        with pytest.raises(ConversionError, match="too many digits"):
+            from_qasm(HEADER + statement)
+
+    @pytest.mark.parametrize(
+        "angle",
+        ["(" * 20000 + "1" + ")" * 20000, "-" * 20000 + "1", "+".join(["1"] * 20000)],
+        ids=["parentheses", "signs", "a sum of twenty thousand terms"],
+    )
+    def test_an_angle_nested_thousands_of_levels_deep(self, angle):
+        with pytest.raises(ConversionError, match="nested too deeply"):
+            from_qasm(HEADER + f"qreg q[1];\nrx({angle}) q[0];")
+
+    def test_definitions_nested_thousands_of_levels_deep(self):
+        chain = "".join(f"gate g{k} a {{ g{k - 1} a; }}\n" for k in range(1, 3000))
+        source = HEADER + "gate g0 a { h a; }\n" + chain + "qreg q[1];\ng2999 q[0];"
+        with pytest.raises(ConversionError, match="nested too deeply"):
+            from_qasm(source)
+
+    def test_a_long_run_of_comments_that_never_close(self):
+        with pytest.raises(ConversionError, match="the comment is not closed"):
+            from_qasm(HEADER + "/*" * 200_000)
+
+
+class TestTheBitsOfTheMeasurementsLeftOut:
+    """Leaving out the last measurements is silent only when they write qubit i to
+    bit i for every qubit, which is what `Circuit.sample()` returns anyway."""
+
+    def test_every_qubit_to_its_own_bit_is_silent(self, recwarn):
+        from_qasm(HEADER + "qreg q[2];\ncreg c[2];\nh q[0];\nmeasure q -> c;")
+        assert not recwarn.list
+
+    def test_a_circuit_without_measurements_is_silent(self, recwarn):
+        from_qasm(HEADER + "qreg q[2];\nh q[0];")
+        assert not recwarn.list
+
+    @pytest.mark.parametrize(
+        "measurements, pairs",
+        [
+            ("measure q[0] -> c[1];\nmeasure q[1] -> c[0];", "0 -> 1, 1 -> 0"),
+            ("measure q[1] -> c[0];", "1 -> 0"),
+            ("measure q[0] -> c[0];", "0 -> 0"),
+        ],
+        ids=["bits in another order", "one qubit to another bit", "not every qubit"],
+    )
+    def test_another_mapping_warns_and_names_it(self, measurements, pairs):
+        source = HEADER + "qreg q[2];\ncreg c[2];\nx q[0];\n" + measurements
+        with pytest.warns(UserWarning, match=f"qubit -> bit: {pairs}\\)"):
+            spec = from_qasm(source)
+        assert gates(spec) == [("X", (0,))]
+
+    def test_measurements_that_are_kept_do_not_warn(self, recwarn):
+        from_qasm(
+            HEADER + "qreg q[2];\ncreg c[2];\nmeasure q[0] -> c[1];\nh q[0];\n"
+            "measure q[1] -> c[0];"
+        )
+        assert not recwarn.list

@@ -15,9 +15,13 @@ from ._library import Library
 from ._program import Call, GateDef, Program, Register, without_final_measurements
 
 
+# The qubits, and the classical bits, that a program may declare. The largest
+# devices have a few thousand.
+MAX_BITS = 100_000
+
 _TOKEN = re.compile(
     r"""
-      (?P<skip>\s+|//[^\n]*|/\*.*?\*/)
+      (?P<skip>\s+|//[^\n]*)
     | (?P<real>(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?|\d+[eE][+-]?\d+)
     | (?P<int>\d+)
     | (?P<id>[A-Za-z_][A-Za-z0-9_]*)
@@ -33,6 +37,15 @@ def _tokens(source: str) -> list[tuple[str, str, int]]:
     found = []
     position, line = 0, 1
     while position < len(source):
+        if source.startswith("/*", position):
+            # Found with `find`, not in the pattern: a pattern would search to the
+            # end of the text again from every `/*` of a comment that never closes.
+            end = source.find("*/", position + 2)
+            if end < 0:
+                raise ConversionError(f"line {line}: the comment is not closed")
+            line += source.count("\n", position, end)
+            position = end + 2
+            continue
         match = _TOKEN.match(source, position)
         if match is None:
             raise ConversionError(
@@ -89,6 +102,12 @@ class _Parser:
         self.position += 1
         return value
 
+    def _integer(self, text: str) -> int:
+        try:
+            return int(text)
+        except ValueError:  # Python refuses to convert very long digit strings
+            raise self.fail("the number has too many digits") from None
+
     def _shown(self) -> str:
         kind, value, _ = self.tokens[self.position]
         return "the end of the file" if kind == "end" else f"'{value}'"
@@ -127,7 +146,7 @@ class _Parser:
             return Num(float(value))
         if kind == "int":
             self.position += 1
-            return Num(int(value))
+            return Num(self._integer(value))
         if self.accept("("):
             inner = self.expression(params)
             self.expect(")")
@@ -296,7 +315,7 @@ class _Parser:
             self.expect("creg")
         name = self.take("id", "the name of the register")
         self.expect("[")
-        size = int(self.take("int", "the size of the register"))
+        size = self._integer(self.take("int", "the size of the register"))
         self.expect("]")
         self.expect(";")
         if name in self.qregs or name in self.cregs:
@@ -305,6 +324,15 @@ class _Parser:
             raise self.fail(f"the register '{name}' has no bits", line)
         registers = self.qregs if quantum else self.cregs
         start = sum(register.size for register in registers.values())
+        if start + size > MAX_BITS:
+            # A gate on a whole register is one call for each of its qubits, so a
+            # register of a hundred million qubits is that many calls.
+            raise self.fail(
+                f"the registers hold more than {MAX_BITS:,} "
+                f"{'qubits' if quantum else 'classical bits'}, which is more than is "
+                "converted",
+                line,
+            )
         registers[name] = Register(name, start, size)
 
     def _argument(self, registers: dict[str, Register], kind: str) -> tuple[int, ...]:
@@ -316,7 +344,7 @@ class _Parser:
         register = registers[name]
         if not self.accept("["):
             return tuple(range(register.start, register.start + register.size))
-        index = int(self.take("int", "an index"))
+        index = self._integer(self.take("int", "an index"))
         self.expect("]")
         if index >= register.size:
             raise self.fail(
@@ -370,7 +398,13 @@ def read_qasm(source: str, portable: bool = True) -> Program:
     """
     library = Library(portable)
     library.standard_included = False
-    return _Parser(source, library).program()
+    try:
+        return _Parser(source, library).program()
+    except RecursionError:
+        raise ConversionError(
+            "the program is nested too deeply to convert: an expression or its "
+            "parentheses go thousands of levels down"
+        ) from None
 
 
 def parse_gate(text: str, library: Library) -> GateDef:

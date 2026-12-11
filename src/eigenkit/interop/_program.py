@@ -9,6 +9,7 @@ each gate of the source, the gate definitions of the source, and its names.
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, replace
 
 from ..core.builder import CircuitBuilder
@@ -106,6 +107,11 @@ class Program:
         return sum(1 if group.size is None else group.size for group in self.weights)
 
 
+# A circuit may have this many gates. Gate definitions that call one another
+# multiply: fifteen definitions that each call the one before twice are 32,768
+# gates from 600 bytes of text, and forty are more than any memory holds.
+MAX_GATES = 1_000_000
+
 FINAL_MEASUREMENTS_NOTE = (
     "The measurements at the end are left out: eigenkit measures every qubit at "
     "the end of a circuit."
@@ -122,11 +128,11 @@ def without_final_measurements(program: Program) -> Program:
     """
     used_later: set[int] = set()
     kept: list[Call] = []
-    dropped = False
+    dropped: list[tuple[int, int]] = []  # (qubit, classical bit)
     for call in reversed(program.body):
         if call.kind == "builder" and call.name == "measure":
             if call.qubits[0] not in used_later:
-                dropped = True
+                dropped.append((call.qubits[0], call.data[0]))
                 continue
         if not (call.kind == "builder" and call.name == "barrier"):
             used_later.update(call.qubits)
@@ -135,6 +141,19 @@ def without_final_measurements(program: Program) -> Program:
         return program
     if any(call.kind == "builder" and call.name == "measure" for call in kept):
         return program
+    if set(dropped) != {(qubit, qubit) for qubit in range(program.n_qubits)}:
+        # `Circuit.sample()` gives one bit for every qubit, in the order of the
+        # qubits. The source asked for something else, and the reader of its
+        # results has to know.
+        pairs = ", ".join(f"{qubit} -> {bit}" for qubit, bit in sorted(dropped)[:8])
+        warnings.warn(
+            "the measurements at the end of the circuit are left out, and they do "
+            "not write qubit i to classical bit i for every qubit (qubit -> bit: "
+            f"{pairs}{', ...' if len(dropped) > 8 else ''}). eigenkit measures every "
+            "qubit at the end and orders the bits of a result by qubit, so the "
+            "results are ordered differently from those of the source.",
+            stacklevel=5,
+        )
     # A barrier that only the dropped measurements followed separates nothing.
     while kept and kept[0].kind == "builder" and kept[0].name == "barrier":
         kept.pop(0)
@@ -185,12 +204,21 @@ def replay(program: Program) -> CircuitBuilder:
             builder.unitary(call.data[0], *qubits)
         else:
             getattr(builder, call.name)(*angles, *qubits)
+        if len(builder) > MAX_GATES:
+            raise ConversionError(
+                f"the circuit has more than {MAX_GATES:,} gates, which is more "
+                "than is converted"
+            )
 
     for call in program.body:
         try:
             run(call, {}, None)
         except ConversionError:
             raise
+        except RecursionError:
+            raise ConversionError(
+                "an angle or the gate definitions are nested too deeply to convert"
+            ) from None
         except (TypeError, ValueError) as error:
             raise ConversionError(f"cannot add the gate {call.name}: {error}") from error
     return builder

@@ -12,7 +12,14 @@ import re
 
 from ._expr import FUNCTIONS, BinOp, ConversionError, Expr, Func, Name, Neg, Num, Pi
 from ._library import Library
-from ._program import Call, GateDef, Program, Register, without_final_measurements
+from ._program import (
+    MAX_GATES,
+    Call,
+    GateDef,
+    Program,
+    Register,
+    without_final_measurements,
+)
 
 
 # The qubits, and the classical bits, that a program may declare. The largest
@@ -101,6 +108,17 @@ class _Parser:
             raise self.fail(f"expected {what}, got {self._shown()}")
         self.position += 1
         return value
+
+    def _add(self, call: Call, line: int) -> None:
+        """Add a statement of the program. A gate on a whole register is one call
+        for each qubit, so the limit is kept here, before `replay` sees anything."""
+        self.body.append(call)
+        if len(self.body) > MAX_GATES:
+            raise self.fail(
+                f"the program has more than {MAX_GATES:,} gates, which is more than "
+                "is converted",
+                line,
+            )
 
     def _integer(self, text: str) -> int:
         try:
@@ -292,11 +310,12 @@ class _Parser:
                     "a measurement needs as many classical bits as qubits", line
                 )
             for qubit, bit in zip(qubits, bits):
-                self.body.append(Call("builder", "measure", (), (qubit,), (bit,)))
+                self._add(Call("builder", "measure", (), (qubit,), (bit,)), line)
         elif self.accept("reset"):
             qubits = self._argument(self.qregs, "quantum")
             self.expect(";")
-            self.body.extend(Call("builder", "reset", (), (q,)) for q in qubits)
+            for qubit in qubits:
+                self._add(Call("builder", "reset", (), (qubit,)), line)
         elif self.accept("barrier"):
             qubits = list(self._argument(self.qregs, "quantum"))
             while self.accept(","):
@@ -304,7 +323,7 @@ class _Parser:
             self.expect(";")
             if len(set(qubits)) != len(qubits):
                 raise self.fail("a barrier names a qubit twice", line)
-            self.body.append(Call("builder", "barrier", (), tuple(qubits)))
+            self._add(Call("builder", "barrier", (), tuple(qubits)), line)
         else:
             self._application()
 
@@ -379,7 +398,7 @@ class _Parser:
                 raise self.fail(f"the gate '{name}' uses a qubit twice", line)
             call = self.library.call(name, angles, qubits, f"line {line}: ")
             if call is not None:
-                self.body.append(call)
+                self._add(call, line)
 
 
 def read_qasm(source: str, portable: bool = True) -> Program:

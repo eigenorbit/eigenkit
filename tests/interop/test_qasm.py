@@ -379,6 +379,31 @@ class TestSmallTextsThatAskForTooMuch:
         with pytest.raises(ConversionError, match="more than 1,000,000 gates"):
             from_qasm(source)
 
+    def test_definitions_that_double_and_add_no_gate(self):
+        # Nothing reaches the builder, so the limit counts the calls themselves.
+        levels = "".join(
+            f"gate g{k} a {{ g{k - 1} a; g{k - 1} a; }}\n" for k in range(1, 41)
+        )
+        source = HEADER + "gate g0 a { }\n" + levels + "qreg q[1];\ng40 q[0];\n"
+        with pytest.raises(ConversionError, match="more than 1,000,000 gates"):
+            from_qasm(source)
+
+    @pytest.mark.parametrize("statement", ["h q;", "reset q;", "measure q -> c;"])
+    def test_a_whole_register_named_again_and_again(self, statement, monkeypatch):
+        # The real limit takes a second to reach; a small one shows the same stop,
+        # in the parser, at the line that goes over it.
+        from eigenkit.interop import _qasm
+
+        monkeypatch.setattr(_qasm, "MAX_GATES", 250)
+        source = HEADER + "qreg q[100];\ncreg c[100];\n" + (statement + "\n") * 3
+        with pytest.raises(ConversionError, match="line 7: the program has more than"):
+            from_qasm(source)
+
+    def test_forty_lines_on_a_large_register_stop_at_the_limit(self):
+        source = HEADER + "qreg q[100000];\n" + "h q;\n" * 40
+        with pytest.raises(ConversionError, match="line 14: the program has more"):
+            from_qasm(source)
+
     @pytest.mark.parametrize(
         "declaration, what",
         [

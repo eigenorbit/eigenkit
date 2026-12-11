@@ -112,6 +112,10 @@ class Program:
 # gates from 600 bytes of text, and forty are more than any memory holds.
 MAX_GATES = 1_000_000
 
+_TOO_MANY_GATES = (
+    f"the circuit has more than {MAX_GATES:,} gates, which is more than is converted"
+)
+
 FINAL_MEASUREMENTS_NOTE = (
     "The measurements at the end are left out: eigenkit measures every qubit at "
     "the end of a circuit."
@@ -184,7 +188,13 @@ def replay(program: Program) -> CircuitBuilder:
     weights = builder.add_weights(program.n_weights)
     gates = {gate.name: gate for gate in program.gates}
 
+    made = 0  # calls so far, those of definitions that add no gate included
+
     def run(call: Call, names: dict, qubit_of: dict | None) -> None:
+        nonlocal made
+        made += 1
+        if made > MAX_GATES:
+            raise ConversionError(_TOO_MANY_GATES)
         angles = [evaluate(angle, names, weights) for angle in call.angles]
         for angle in angles:
             if isinstance(angle, (int, float)) and not _is_finite(angle):
@@ -204,11 +214,8 @@ def replay(program: Program) -> CircuitBuilder:
             builder.unitary(call.data[0], *qubits)
         else:
             getattr(builder, call.name)(*angles, *qubits)
-        if len(builder) > MAX_GATES:
-            raise ConversionError(
-                f"the circuit has more than {MAX_GATES:,} gates, which is more "
-                "than is converted"
-            )
+        if len(builder) > MAX_GATES:  # one call can add several gates
+            raise ConversionError(_TOO_MANY_GATES)
 
     for call in program.body:
         try:

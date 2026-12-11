@@ -651,9 +651,10 @@ src/eigenkit/
 ├── reservoir/             ← RING (numpy): quantum reservoir computing —
 │                            driver, policies, families, feature maps,
 │                            diagnostics, ridge readout
-├── interop/               ← RING (numpy): circuits from OpenQASM 2.0, as a
-│   │                        CircuitSpec
+├── interop/               ← RING (numpy): circuits from OpenQASM 2.0 and Qiskit,
+│   │                        as a CircuitSpec
 │   ├── _qasm.py           ← the OpenQASM 2.0 reader, plain Python
+│   ├── _qiskit.py         ← the Qiskit reader (Qiskit imported lazily)
 │   └── _library.py        ← the gates known by name
 ├── qml/                   ← RING (sklearn): QuantumKernel, QSVC/QSVR, QRC
 │   ├── _base.py           ← BaseQuantumEstimator/Classifier/Regressor (sklearn)
@@ -702,7 +703,7 @@ tests/
 ├── optimization/          ← QAOA / QUBO tests
 ├── chemistry/             ← Jordan-Wigner, VQE, UCCSD, molecules (some need extra)
 ├── reservoir/             ← reservoir computing and its backend parity
-├── interop/               ← the OpenQASM reader against Qiskit's
+├── interop/               ← the OpenQASM and Qiskit readers against Qiskit's
 │                            matrices and states
 ├── orthogonal/            ← topologies, matrices, circuit parity, loaders, torch modules
 │                            and adapters against a reference implementation, certification

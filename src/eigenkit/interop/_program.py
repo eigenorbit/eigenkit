@@ -1,6 +1,6 @@
 """A circuit read from another format, as a list of `CircuitBuilder` calls.
 
-The OpenQASM 2.0 reader produces a `Program`. It keeps what the
+Both readers (OpenQASM 2.0 and Qiskit) produce a `Program`. It keeps what the
 source says, not the gates of the intermediate representation: one `Call` for
 each gate of the source, the gate definitions of the source, and its names.
 `replay` makes the calls on a `CircuitBuilder`.

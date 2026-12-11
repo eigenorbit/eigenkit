@@ -1,5 +1,7 @@
 ---
 extras: [torch, viz, benchmark]
+# Classical, quantum-inspired layers: no circuit to run on a QPU.
+qpu_pointer: false
 ---
 
 # Certified Classifier from Orthogonal Layers

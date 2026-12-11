@@ -1,5 +1,7 @@
 ---
 extras: [viz]
+# HHL reads the solution from statevector(), which no QPU provides.
+qpu_pointer: false
 ---
 
 # Linear Systems with HHL

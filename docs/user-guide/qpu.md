@@ -22,6 +22,10 @@ IQM QPU, which is billed through Amazon Web Services (AWS). The `iqm` provider t
 to IQM Resonance directly instead. It is also the only way to use the fake backends
 of IQM and its Star architectures, which use MOVE gates.
 
+[EigenOrbit Router](#eigenorbit-router) is one more way to reach hardware. It is a
+hosted service that runs eigenkit circuits on devices of several vendors, through
+`provider=RouterConfig(...)`.
+
 The examples below use the **PyTorch** interface (`interface="torch"`). The supported
 pattern is to train a differentiable `nn.Module` circuit on a simulator, and then to
 use its weights on the QPU, because QPU backends refuse gradients unless you
@@ -520,6 +524,72 @@ config = IQMConfig(
   row into the one transpiled circuit, and submits them as a single job.
   `submit_zero_state_probabilities()` returns without waiting for it, and
   `retrieve_zero_state_probabilities(job_id)` attaches to it again.
+
+### EigenOrbit Router
+
+EigenOrbit Router is a paid, hosted service by [EigenOrbit](https://eigenorbit.com),
+the company that makes eigenkit. One API key and one prepaid balance give access to
+QPUs and simulators of several vendors, and the price of a job is shown before it
+runs. The public [device catalog](https://router.eigenorbit.com/devices) lists the
+devices, their shot ranges and their prices.
+
+The `router` extra installs eigenorbit-router-client, which provides `RouterConfig`
+and registers the `"router"` provider:
+
+```bash
+pip install "eigenkit[router]"
+```
+
+Sign in at [router.eigenorbit.com](https://router.eigenorbit.com), add funds on the
+Balance page, and create an API key on the Keys page. eigenkit reads the key from the
+`EIGENORBIT_ROUTER_API_KEY` environment variable when `RouterConfig(api_key=...)` is
+not set:
+
+```bash
+export EIGENORBIT_ROUTER_API_KEY=eo_live_...
+```
+
+The example runs on `braket/sv1`, the Amazon Braket SV1 simulator. Its jobs are paid
+from the balance at the price of the simulator, and they use no QPU time:
+
+```python
+import numpy as np
+from eigenkit import AngleEncoding, Circuit, Variational, all_z, assemble
+from eigenorbit_router_client import RouterConfig
+
+spec = assemble([AngleEncoding(in_features=2), Variational(depth=1)])
+
+# The API key is read from EIGENORBIT_ROUTER_API_KEY.
+provider = RouterConfig(device="braket/sv1", shots=1000)
+circuit = Circuit(spec, all_z(2), provider=provider)
+
+weights = np.linspace(-0.9, 1.1, spec.n_weights)
+inputs = np.array([0.2, 0.6])
+values = circuit(weights, inputs)  # one router job
+print(values)
+```
+
+Building the circuit asks the router for an estimate and issues one `CostWarning` with
+the price of a job. The call `circuit(weights, inputs)` then sends one job and waits
+until it finishes. To run the same circuit on a QPU, change the device ID, for example
+`RouterConfig(device="braket/iqm_garnet", shots=1000)`.
+
+- A device ID has the form `<vendor>/<device>`. The device catalog lists the IDs.
+- `shots=0` asks a simulator for an exact result. A QPU needs `shots > 0`.
+- Every device except `braket/sv1` and `braket/dm1` is treated as a QPU, so the
+  backend reports `gradient_method="none"`. `RouterConfig` has no `enable_gradients`,
+  so on a QPU, use the [recommended workflow](#recommended-workflow-train-on-a-simulator-run-on-the-qpu):
+  train on a simulator, then run on the device.
+- `circuit.submit(x)` returns a `RouterJobHandle`, with `result()`, `status()`,
+  `cancel()` and `job_id()`. `sample()` and `probabilities()` work as on the other
+  backends.
+- IBM Quantum devices, with IDs `ibm/<backend>`, run on your own IBM Quantum account,
+  which you connect in the router web app. The router charges nothing for these jobs,
+  and IBM bills your IBM Quantum instance for the quantum time they use. See
+  [Connect your IBM Quantum account](https://router.eigenorbit.com/docs/ibm-quantum).
+
+The [Router quickstart](https://router.eigenorbit.com/docs/quickstart) covers the
+same steps, and the router's HTTP API.
 
 ## API reference
 

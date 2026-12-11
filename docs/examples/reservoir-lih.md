@@ -1,5 +1,7 @@
 ---
 extras: [qml, datasets, viz]
+# The pipeline reads statevector(), which no QPU provides.
+qpu_pointer: false
 ---
 
 # Predicting a Molecular Energy Gap with a Quantum Extreme Learning Machine

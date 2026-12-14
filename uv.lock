@@ -1233,7 +1233,7 @@ requires-dist = [
     { name = "eigenkit", extras = ["qiskit"], marker = "extra == 'iqm'" },
     { name = "eigenkit", extras = ["qml"], marker = "extra == 'torch'" },
     { name = "eigenkit", extras = ["torch", "pennylane", "qiskit", "braket", "iqm", "tensorcircuit", "cudaquantum", "qulacs", "qsim", "router", "benchmark", "datasets", "chemistry", "qml", "viz"], marker = "extra == 'all'" },
-    { name = "eigenorbit-router-client", marker = "extra == 'router'", specifier = ">=0.2,<1" },
+    { name = "eigenorbit-router-client", marker = "extra == 'router'", specifier = ">=0.4.1,<1" },
     { name = "iqm-client", extras = ["qiskit"], marker = "python_full_version < '3.14' and extra == 'iqm'", specifier = ">=35,<36" },
     { name = "jax", marker = "extra == 'tensorcircuit'", specifier = ">=0.4" },
     { name = "matplotlib", marker = "extra == 'benchmark'", specifier = ">=3.7" },
@@ -1288,16 +1288,16 @@ dev = [
 
 [[package]]
 name = "eigenorbit-router-client"
-version = "0.4.0"
+version = "0.4.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "eigenkit" },
     { name = "httpx" },
     { name = "numpy" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/5e/47/0376ba987cb55d167c012aa38f122f0cd09d83ba06067a3544f9378fb07f/eigenorbit_router_client-0.4.0.tar.gz", hash = "sha256:5a69473478ecf9927fc07b140cd5f063489a896dd90d00d8c4db49bf01c05655", size = 265813, upload-time = "2026-11-26T10:39:01.429Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/20/f1/e7466d603b5442b984f98299d4400ae6fc88a22c9fce428f042a69f644a3/eigenorbit_router_client-0.4.1.tar.gz", hash = "sha256:3278f9dad187b24fe5c3bf07ffdcbe1bbe57668f7eac981ba5dbf92374fc3679", size = 267359, upload-time = "2026-12-14T08:28:50.558Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/c8/e4/ace73d66189c8b696501433df4355141c549f887a3f2284141924817c1a4/eigenorbit_router_client-0.4.0-py3-none-any.whl", hash = "sha256:3fada90b79bdb1b7e5608760fcc73766ad014d7168a27dd51bfbf14cbe01ffa3", size = 37825, upload-time = "2026-11-26T10:39:00.033Z" },
+    { url = "https://files.pythonhosted.org/packages/46/1a/66ec7d581769c653a60a46453a5cf7ff55e4f655a372d99ebee1bacb6be2/eigenorbit_router_client-0.4.1-py3-none-any.whl", hash = "sha256:c21d426e1e91a124a1f7b1b3942ef0929283b75ef02b36d653171f0280ccbf0a", size = 38047, upload-time = "2026-12-14T08:28:49.15Z" },
 ]
 
 [[package]]

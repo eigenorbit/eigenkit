@@ -137,3 +137,61 @@ def evaluate(expr: Expr, names: Mapping[str, object], weights: Sequence):
 
 # An integer power may have this many bits, which is already past any float.
 _LARGEST_POWER_BITS = 1024
+
+
+def _pi_fraction(numerator: int, denominator: int) -> Expr:
+    top: Expr = Pi() if abs(numerator) == 1 else BinOp("*", Num(abs(numerator)), Pi())
+    if numerator < 0:
+        top = Neg(top) if abs(numerator) == 1 else BinOp("*", Num(numerator), Pi())
+    return top if denominator == 1 else BinOp("/", top, Num(denominator))
+
+
+_PI_FRACTIONS: list[tuple[float, Expr]] = []
+for _denominator in (1, 2, 3, 4, 6, 8, 16, 32):
+    for _numerator in range(1, 2 * _denominator + 1):
+        if math.gcd(_numerator, _denominator) != 1:
+            continue
+        for _sign in (1, -1):
+            _tree = _pi_fraction(_sign * _numerator, _denominator)
+            _PI_FRACTIONS.append((evaluate(_tree, {}, ()), _tree))
+
+
+def from_float(value: float) -> Expr:
+    """Return an expression whose value is exactly `value`.
+
+    A multiple of pi that Python computes to the same `float` is kept as a
+    multiple of pi, so that an angle read as `1.5707963267948966` stays
+    `pi / 2`. Any other value is the number itself.
+    """
+    for known, tree in _PI_FRACTIONS:
+        if known == value:
+            return tree
+    if float(value).is_integer() and abs(value) < 2**53:
+        return Num(int(value))
+    return Num(float(value))
+
+
+def linear(terms: Sequence[tuple[float, int]], constant: float) -> Expr:
+    """Return `sum(coefficient * weight) + constant` as an expression.
+
+    Args:
+        terms: Pairs of a coefficient and the index of a weight.
+        constant: The constant term.
+    """
+    total: Expr | None = None
+    for coefficient, index in terms:
+        if coefficient == 0:
+            continue
+        size = abs(coefficient)
+        term: Expr = Weight(index)
+        if size != 1:
+            term = BinOp("*", from_float(size), term)
+        if total is None:
+            total = term if coefficient > 0 else Neg(term)
+        else:
+            total = BinOp("+" if coefficient > 0 else "-", total, term)
+    if total is None:
+        return from_float(constant)
+    if constant == 0:
+        return total
+    return BinOp("+" if constant > 0 else "-", total, from_float(abs(constant)))

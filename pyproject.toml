@@ -312,7 +312,8 @@ source_modules = [
     "eigenkit.chemistry",
     "eigenkit.reservoir",
     "eigenkit.orthogonal",
-    # The OpenQASM reader needs no SDK.
+    # The OpenQASM reader needs no SDK. Only
+    # eigenkit.interop._qiskit imports Qiskit, inside its functions.
     "eigenkit.interop._expr",
     "eigenkit.interop._program",
     "eigenkit.interop._library",

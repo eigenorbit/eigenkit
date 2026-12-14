@@ -139,6 +139,10 @@ class Library:
     def __init__(self, portable: bool = True):
         self.portable = portable
         self.gates: dict[str, GateDef] = {}
+        # For `define_unique`: the key of each definition by its content, and the
+        # last number used for each name.
+        self._same: dict[tuple, str] = {}
+        self._count: dict[str, int] = {}
         # Gates that the source declares without a body (`opaque`).
         self.opaque: set[str] = set()
         # False until an OpenQASM source includes `qelib1.inc`.
@@ -148,8 +152,35 @@ class Library:
         """Add a definition of the source under its own name."""
         self.gates[gate.name] = gate
 
+    def define_unique(self, gate: GateDef) -> str:
+        """Add a definition, or find the one that is the same, and return its key.
+
+        A second gate with the name of an earlier one and another body gets the
+        name with a number after it.
+        """
+        content = (gate.name, gate.params, gate.qubits, gate.body)
+        if content in self._same:
+            return self._same[content]
+        # A circuit can hold thousands of gates of one name with other angles, so
+        # the next free number is remembered, not searched for.
+        count = self._count.get(gate.name, 0)
+        while True:
+            count += 1
+            name = gate.name if count == 1 else f"{gate.name}_{count}"
+            if name not in self.gates and not self._is_known(name):
+                break
+        self._count[gate.name] = count
+        self.gates[name] = replace(gate, name=name)
+        self._same[content] = name
+        return name
+
     def _is_known(self, name: str) -> bool:
         return name in STANDARD or name in PRELUDE or name in ALIASES
+
+    def is_standard(self, name: str) -> bool:
+        """Whether `name` is a gate of the standard set, whatever the program
+        itself defines under that name."""
+        return self._is_known(name)
 
     def knows(self, name: str) -> bool:
         """Whether `call` can resolve `name`."""

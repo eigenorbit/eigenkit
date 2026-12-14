@@ -1,6 +1,6 @@
 """A circuit read from another format, as a list of `CircuitBuilder` calls.
 
-The OpenQASM 2.0 reader produces a `Program`. It keeps what the
+Both readers (OpenQASM 2.0 and Qiskit) produce a `Program`. It keeps what the
 source says, not the gates of the intermediate representation: one `Call` for
 each gate of the source, the gate definitions of the source, and its names.
 `replay` makes the calls on a `CircuitBuilder`.
@@ -112,7 +112,7 @@ class Program:
 # gates from 600 bytes of text, and forty are more than any memory holds.
 MAX_GATES = 1_000_000
 
-_TOO_MANY_GATES = (
+TOO_MANY_GATES = (
     f"the circuit has more than {MAX_GATES:,} gates, which is more than is converted"
 )
 
@@ -194,7 +194,7 @@ def replay(program: Program) -> CircuitBuilder:
         nonlocal made
         made += 1
         if made > MAX_GATES:
-            raise ConversionError(_TOO_MANY_GATES)
+            raise ConversionError(TOO_MANY_GATES)
         angles = [evaluate(angle, names, weights) for angle in call.angles]
         for angle in angles:
             if isinstance(angle, (int, float)) and not _is_finite(angle):
@@ -215,7 +215,7 @@ def replay(program: Program) -> CircuitBuilder:
         else:
             getattr(builder, call.name)(*angles, *qubits)
         if len(builder) > MAX_GATES:  # one call can add several gates
-            raise ConversionError(_TOO_MANY_GATES)
+            raise ConversionError(TOO_MANY_GATES)
 
     for call in program.body:
         try:

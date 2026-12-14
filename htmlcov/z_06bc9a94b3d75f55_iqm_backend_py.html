@@ -67,7 +67,7 @@
             <a id="nextFileLink" class="nav" href="z_06bc9a94b3d75f55_numpy_backend_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-14 09:49 +0000
+            created at 2026-12-14 11:23 +0000
         </p>
         <aside class="hidden">
             <button type="button" class="button_next_chunk" data-shortcut="j"></button>
@@ -1105,15 +1105,15 @@
     <p class="run"><span class="n"><a id="t1021" href="#t1021">1021</a></span><span class="t">    <span class="key">def</span> <span class="nam">capabilities</span><span class="op">(</span><span class="nam">self</span><span class="op">)</span> <span class="op">-&gt;</span> <span class="nam">Capabilities</span><span class="op">:</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1022" href="#t1022">1022</a></span><span class="t">        <span class="str">&quot;&quot;&quot;What this backend supports.</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1023" href="#t1023">1023</a></span><span class="t">&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t1024" href="#t1024">1024</a></span><span class="t"><span class="str">        It supports every gate except state preparation, arbitrary unitaries and</span>&nbsp;</span><span class="r"></span></p>
-    <p class="pln"><span class="n"><a id="t1025" href="#t1025">1025</a></span><span class="t"><span class="str">        `CPHASE`. It samples with a finite number of shots, which is the only thing</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t1024" href="#t1024">1024</a></span><span class="t"><span class="str">        It supports every gate except state preparation and arbitrary unitaries.</span>&nbsp;</span><span class="r"></span></p>
+    <p class="pln"><span class="n"><a id="t1025" href="#t1025">1025</a></span><span class="t"><span class="str">        It samples with a finite number of shots, which is the only thing</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1026" href="#t1026">1026</a></span><span class="t"><span class="str">        IQM offers. It has no native batching, because a batch takes one job for</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1027" href="#t1027">1027</a></span><span class="t"><span class="str">        each sample. It has no qubit limit of its own, and the number of qubits of</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1028" href="#t1028">1028</a></span><span class="t"><span class="str">        the device applies. See</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1029" href="#t1029">1029</a></span><span class="t"><span class="str">        [`Capabilities`][eigenkit.core.provider.Capabilities].</span>&nbsp;</span><span class="r"></span></p>
     <p class="pln"><span class="n"><a id="t1030" href="#t1030">1030</a></span><span class="t"><span class="str">        &quot;&quot;&quot;</span>&nbsp;</span><span class="r"></span></p>
     <p class="run"><span class="n"><a id="t1031" href="#t1031">1031</a></span><span class="t">        <span class="key">return</span> <span class="nam">Capabilities</span><span class="op">(</span>&nbsp;</span><span class="r"></span></p>
-    <p class="run run2"><span class="n"><a id="t1032" href="#t1032">1032</a></span><span class="t">            <span class="nam">supported_gates</span><span class="op">=</span><span class="nam">ALL_GATES</span> <span class="op">-</span> <span class="nam">DATA_GATES</span> <span class="op">-</span> <span class="nam">frozenset</span><span class="op">(</span><span class="op">{</span><span class="str">&quot;CPHASE&quot;</span><span class="op">}</span><span class="op">)</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
+    <p class="run run2"><span class="n"><a id="t1032" href="#t1032">1032</a></span><span class="t">            <span class="nam">supported_gates</span><span class="op">=</span><span class="nam">ALL_GATES</span> <span class="op">-</span> <span class="nam">DATA_GATES</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1033" href="#t1033">1033</a></span><span class="t">            <span class="com"># One job per sample: the measurement groups of a single sample</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1034" href="#t1034">1034</a></span><span class="t">            <span class="com"># share a job, but separate samples do not.</span>&nbsp;</span><span class="r"></span></p>
     <p class="run run2"><span class="n"><a id="t1035" href="#t1035">1035</a></span><span class="t">            <span class="nam">supports_batching</span><span class="op">=</span><span class="key">False</span><span class="op">,</span>&nbsp;</span><span class="r"></span></p>
@@ -1150,7 +1150,7 @@
             <a class="nav" href="z_06bc9a94b3d75f55_numpy_backend_py.html">&#xbb; next</a>
             &nbsp; &nbsp; &nbsp;
             <a class="nav" href="https://coverage.readthedocs.io/en/7.18.0">coverage.py v7.18.0</a>,
-            created at 2026-12-14 09:49 +0000
+            created at 2026-12-14 11:23 +0000
         </p>
     </div>
 </footer>

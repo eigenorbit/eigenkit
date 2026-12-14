@@ -33,6 +33,7 @@
 | src/eigenkit/chemistry/vqe.py                          |       51 |        0 |       14 |        0 |    100% |           |
 | src/eigenkit/circuit.py                                |       23 |        2 |        8 |        2 |     87% |  122, 130 |
 | src/eigenkit/configs.py                                |       25 |        8 |        6 |        1 |     65% |   108-117 |
+| src/eigenkit/convert.py                                |       35 |        1 |        6 |        1 |     95% |        81 |
 | src/eigenkit/core/\_\_init\_\_.py                      |       17 |        0 |        2 |        0 |    100% |           |
 | src/eigenkit/core/\_results.py                         |       23 |        0 |        6 |        0 |    100% |           |
 | src/eigenkit/core/backends/\_\_init\_\_.py             |       47 |        5 |       20 |        9 |     79% |46-\>48, 48-\>51, 51-\>60, 55-57, 60-\>68, 77-78, 81-\>83, 83-\>85, 85-\>89, 89-\>97, 98, 101-\>106 |
@@ -73,12 +74,13 @@
 | src/eigenkit/datasets/\_registry.py                    |       22 |        0 |        2 |        0 |    100% |           |
 | src/eigenkit/datasets/\_synthetic.py                   |      168 |        3 |       64 |        3 |     97% |148, 348, 352 |
 | src/eigenkit/datasets/eda.py                           |      461 |       68 |      168 |       27 |     81% |156, 160, 163, 174, 180, 237-240, 278, 306, 326-\>330, 333-\>337, 399, 441, 453, 534, 545, 562, 577, 597-603, 675, 682-686, 752, 806-816, 879-887, 906-913, 929-931, 947-949, 966, 1035 |
-| src/eigenkit/interop/\_\_init\_\_.py                   |       11 |        0 |        0 |        0 |    100% |           |
-| src/eigenkit/interop/\_expr.py                         |      101 |        2 |       50 |        2 |     97% |  184, 194 |
+| src/eigenkit/interop/\_\_init\_\_.py                   |       26 |        2 |        4 |        0 |     93% |     95-96 |
+| src/eigenkit/interop/\_codegen.py                      |      147 |        1 |       50 |        1 |     99% |        53 |
+| src/eigenkit/interop/\_expr.py                         |      138 |        2 |       74 |        2 |     98% |  254, 264 |
 | src/eigenkit/interop/\_library.py                      |       84 |        0 |       26 |        1 |     99% | 170-\>167 |
-| src/eigenkit/interop/\_program.py                      |      108 |        1 |       34 |        1 |     99% |       218 |
+| src/eigenkit/interop/\_program.py                      |      108 |        1 |       34 |        1 |     99% |       220 |
 | src/eigenkit/interop/\_qasm.py                         |      289 |        8 |      134 |       10 |     96% |108, 183, 189-\>193, 210-\>212, 221-222, 237, 238-\>218, 296, 309, 325 |
-| src/eigenkit/interop/\_qiskit.py                       |      146 |        7 |       60 |        6 |     94% |35-36, 64, 82, 121, 138, 222, 238-\>244 |
+| src/eigenkit/interop/\_qiskit.py                       |      145 |        7 |       60 |        6 |     94% |36-37, 65, 83, 122, 139, 223, 240-\>244 |
 | src/eigenkit/optimization/\_\_init\_\_.py              |        3 |        0 |        0 |        0 |    100% |           |
 | src/eigenkit/optimization/problems.py                  |       82 |        1 |       24 |        2 |     97% |91, 221-\>223 |
 | src/eigenkit/optimization/qaoa.py                      |       59 |        2 |       16 |        1 |     93% |   183-187 |
@@ -148,7 +150,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **18923** |  **798** | **6676** |  **525** | **95%** |           |
+| **TOTAL**                                              | **19156** |  **802** | **6760** |  **527** | **95%** |           |
 
 
 ## Setup coverage badge

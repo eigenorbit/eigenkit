@@ -652,10 +652,12 @@ src/eigenkit/
 │                            driver, policies, families, feature maps,
 │                            diagnostics, ridge readout
 ├── interop/               ← RING (numpy): circuits from OpenQASM 2.0 and Qiskit,
-│   │                        as a CircuitSpec
+│   │                        as CircuitBuilder source (to_code) or a CircuitSpec
 │   ├── _qasm.py           ← the OpenQASM 2.0 reader, plain Python
 │   ├── _qiskit.py         ← the Qiskit reader (Qiskit imported lazily)
-│   └── _library.py        ← the gates known by name
+│   ├── _library.py        ← the gates known by name
+│   └── _codegen.py        ← writes the Python source
+├── convert.py             ← `eigenkit-convert`, the command for to_code
 ├── qml/                   ← RING (sklearn): QuantumKernel, QSVC/QSVR, QRC
 │   ├── _base.py           ← BaseQuantumEstimator/Classifier/Regressor (sklearn)
 │   ├── _kernels.py        ← QuantumKernel (numpy interface, zero_state_probability)
@@ -704,7 +706,7 @@ tests/
 ├── chemistry/             ← Jordan-Wigner, VQE, UCCSD, molecules (some need extra)
 ├── reservoir/             ← reservoir computing and its backend parity
 ├── interop/               ← the OpenQASM and Qiskit readers against Qiskit's
-│                            matrices and states
+│                            matrices and states, and the source that to_code writes
 ├── orthogonal/            ← topologies, matrices, circuit parity, loaders, torch modules
 │                            and adapters against a reference implementation, certification
 ├── photonics/             ← photonic IR, executors, gradients, torch, import surface

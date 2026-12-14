@@ -78,8 +78,8 @@ STANDARD: dict[str, Standard] = {
     "cswap": Standard("cswap", 0, 3),
 }
 
-# The gate of the intermediate representation for `cp`. Braket, IBM and IQM
-# devices do not take it, so it is used only when the caller asks for it.
+# The gate of the intermediate representation for `cp`. IBM devices do not take
+# it, so it is used only when the caller asks for it.
 _NATIVE_CPHASE = Standard("cphase", 1, 2)
 
 # Without `qelib1.inc`, OpenQASM 2.0 has two gates.

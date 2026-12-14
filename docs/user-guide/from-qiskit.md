@@ -180,9 +180,9 @@ source cannot have them.
 | `id` | Nothing. |
 | Any other gate of Qiskit | A function with the name of the gate, which follows the definition that Qiskit gives it. |
 
-The controlled phase gate has a gate of its own in eigenkit, `cphase`, but Braket,
-IBM and IQM devices do not take it. The converted circuit therefore builds it from
-gates that every provider runs. To keep it as one `cphase` gate, pass
+The controlled phase gate has a gate of its own in eigenkit, `cphase`, but IBM
+devices do not take it. The converted circuit therefore builds it from gates that
+every provider runs. To keep it as one `cphase` gate, pass
 `portable=False` to `to_code`, or `--native-cphase` to the command.
 
 ## Measurements

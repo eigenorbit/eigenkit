@@ -362,6 +362,8 @@ def _apply_gate_symbolic(
             bk_circuit.h(target)
         case "PhaseShift":
             bk_circuit.phaseshift(gate.qubits[0], angle)
+        case "CPHASE":  # a native gate, unlike the `ctrl @` forms (see `CRY`)
+            bk_circuit.cphaseshift(gate.qubits[0], gate.qubits[1], angle)
         case "SWAP":
             bk_circuit.swap(gate.qubits[0], gate.qubits[1])
         case "CRY":
@@ -1903,7 +1905,7 @@ class BraketBackend:
     def capabilities(self) -> Capabilities:
         """What this backend supports.
 
-        It supports every gate except `AmplitudeEncoding`, `CPHASE` and
+        It supports every gate except `AmplitudeEncoding` and
         `ControlledQubitUnitary`, which this backend does not translate into Braket
         circuits. On the density-matrix simulators (`local_backend="braket_dm"` and
         DM1) it also runs a `Channel` on at most two qubits, the limit of Braket's
@@ -1923,7 +1925,7 @@ class BraketBackend:
         )
         return Capabilities(
             supported_gates=ALL_GATES
-            - frozenset({"AmplitudeEncoding", "CPHASE", "ControlledQubitUnitary"})
+            - frozenset({"AmplitudeEncoding", "ControlledQubitUnitary"})
             | ({"Channel"} if density else set()),
             max_channel_qubits=2,
             supports_batching=False,

@@ -46,9 +46,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--native-cphase",
         action="store_true",
-        help="keep a controlled phase gate as one cphase gate, which Braket, IBM "
-        "and IQM devices do not take, instead of building it from phase shifts "
-        "and CNOT gates",
+        help="keep a controlled phase gate as one cphase gate, which IBM devices "
+        "do not take, instead of building it from phase shifts and CNOT gates",
     )
     arguments = parser.parse_args(argv)
 

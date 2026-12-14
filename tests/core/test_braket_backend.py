@@ -224,7 +224,7 @@ class TestStrongVariationalParity:
     "gate, qubits",
     [
         (gate, qubits)
-        for gate in ("mcz", "mcx", "cry")
+        for gate in ("mcz", "mcx", "cry", "cphase")
         for qubits in itertools.permutations(range(4), 2)
     ]
     + [("mcz", (4, 1, 3)), ("mcx", (2, 0, 4)), ("mcx", (3, 1, 0, 4))],
@@ -233,19 +233,21 @@ def test_controlled_gates_match_numpy_for_every_qubit_ordering(gate, qubits):
     """Braket's local simulator silently skips `ctrl @` gates for some control
     and target positions on four or more qubits, so the backend lowers them to
     native gates instead; checked here over every two-qubit ordering."""
-    from eigenkit import CircuitBuilder, X
+    from eigenkit import CircuitBuilder, X, Y
 
     n = max(max(qubits) + 1, 4)
     qc = CircuitBuilder(n_qubits=n)
     for q in range(n):
         qc.h(q)
         qc.ry(0.3 + 0.2 * q, q)
-    if gate == "cry":
-        qc.cry(0.9, *qubits)
+    if gate in ("cry", "cphase"):
+        getattr(qc, gate)(0.9, *qubits)
     else:
         getattr(qc, gate)(*qubits)
     spec = qc.build()
-    observables = [Z(q) for q in range(n)] + [X(q) for q in range(n)]
+    # Y as well: the state before the gate is real, so the sign of the CPHASE
+    # angle changes only Y.
+    observables = [P(q) for P in (Z, X, Y) for q in range(n)]
     expected = Circuit(spec, observables=observables)([])
     actual = Circuit(spec, observables=observables, provider="braket")([])
     np.testing.assert_allclose(actual, expected, atol=1e-9)

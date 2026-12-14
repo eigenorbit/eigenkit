@@ -25,7 +25,8 @@ from ._program import (
 # The name that Qiskit gives a circuit made without one.
 _AUTOMATIC_NAME = re.compile(r"circuit-\d+")
 _STANDARD_MODULE = "qiskit.circuit.library.standard_gates"
-# A matrix gate may act on this many qubits: a matrix of 4,096 numbers.
+# A matrix gate may act on this many qubits: 4,096 numbers, each of which is
+# written into the converted source.
 MAX_MATRIX_QUBITS = 6
 
 
@@ -234,10 +235,9 @@ def _weights(circuit) -> tuple[WeightGroup, ...]:
         parameter = parameters[position]
         vector = getattr(parameter, "vector", None)
         if vector is not None:
-            run = parameters[position : position + len(vector)]
-            if [getattr(p, "index", None) for p in run] == list(range(len(vector))) and (
-                all(getattr(p, "vector", None) is vector for p in run)
-            ):
+            # By the elements, not `is`: Qiskit 2.5 makes a new vector object at
+            # each access, and two vectors with one name have different elements.
+            if parameters[position : position + len(vector)] == list(vector):
                 groups.append(WeightGroup(vector.name, len(vector)))
                 position += len(vector)
                 continue

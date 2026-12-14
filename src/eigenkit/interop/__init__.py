@@ -73,8 +73,8 @@ def to_code(circuit, *, portable: bool = True) -> str:
             program, or a Qiskit circuit.
         portable: If True, a controlled phase gate (`cp`, `cu1`) is built from
             phase shifts and CNOT gates, which every provider runs. If False, it is
-            the `cphase` gate of eigenkit, which Braket, IBM and IQM devices do
-            not take. Default: `True`.
+            the `cphase` gate of eigenkit, which IBM devices do not take. Default:
+            `True`.
 
     Returns:
         The source of a Python module.

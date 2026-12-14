@@ -34,6 +34,9 @@ _BUILDER = "qc"
 # The registers named like this are the default of Qiskit and PennyLane, not a
 # choice of the user. Plain indices read better than `q[0]` everywhere.
 _DEFAULT_REGISTER = "q"
+# The file prints the probability of every outcome, `2**n_qubits` numbers. Above
+# this many qubits it leaves the run to the reader.
+_MAX_PRINTED_QUBITS = 25
 
 
 class _Names:
@@ -44,7 +47,7 @@ class _Names:
 
     def take(self, wanted: str, fallback: str) -> str:
         name = unicodedata.normalize("NFKC", wanted)
-        name = "".join(c if (c == "_" or c.isalnum()) else "_" for c in name)
+        name = "".join(c if ("a" + c).isidentifier() else "_" for c in name)
         name = name.strip("_") or fallback
         if not name.isidentifier():
             name = f"{fallback}_{name}"
@@ -187,12 +190,14 @@ class _Writer:
             call.kind == "builder" and call.name == "measure" for call in program.body
         )
 
+        runs = not measures and program.n_qubits <= _MAX_PRINTED_QUBITS
+
         lines = [f"# Converted to eigenkit from {self.source}.", ""]
         if self.math:
             lines += ["import math", ""]
-        if not measures:
+        if runs:
             lines += ["import numpy as np", ""]
-        imports = "CircuitBuilder" if measures else "Circuit, CircuitBuilder"
+        imports = "Circuit, CircuitBuilder" if runs else "CircuitBuilder"
         lines += [f"from eigenkit import {imports}", ""]
         for function in functions:
             lines += ["", *function, ""]
@@ -209,15 +214,22 @@ class _Writer:
             lines += textwrap.wrap(
                 note, width=88, initial_indent="# ", subsequent_indent="# "
             )
-        lines += ["", *self._tail(measures)]
+        lines += ["", *self._tail(measures, runs)]
         return "\n".join(lines) + "\n"
 
-    def _tail(self, measures: bool) -> list[str]:
+    def _tail(self, measures: bool, runs: bool) -> list[str]:
         if measures:
             return [
                 "# This circuit measures in the middle, so it needs a provider that",
                 "# returns the bits of every shot. See",
                 "# https://docs.kit.eigenorbit.com/user-guide/circuit-builder/",
+            ]
+        if not runs:
+            return [
+                "# This circuit has too many qubits for the probability of every",
+                "# outcome. Run it on a provider that samples, and read the counts with",
+                "# `Circuit.sample()`. See",
+                "# https://docs.kit.eigenorbit.com/user-guide/providers/",
             ]
         builder = self.builder
         lines = ['if __name__ == "__main__":']

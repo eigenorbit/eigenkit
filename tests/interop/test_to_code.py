@@ -13,6 +13,7 @@ from eigenkit import convert
 from eigenkit.core.builder import CircuitBuilder
 from eigenkit.core.ir import CircuitSpec
 from eigenkit.interop import ConversionError, from_qasm, to_code
+from eigenkit.interop._codegen import _Names
 
 
 HEADER = 'OPENQASM 2.0;\ninclude "qelib1.inc";\n'
@@ -141,6 +142,17 @@ class TestTheFile:
         assert "__main__" not in code
         run(code, main=True)
 
+    def test_too_many_qubits_get_no_simulator_run(self):
+        code = to_code(HEADER + "qreg q[26];\nh q[0];\ncx q[0],q[25];\n")
+        assert "__main__" not in code
+        assert "Circuit.sample()" in code
+        run(code, main=True)
+
+    def test_a_name_keeps_only_what_python_takes_in_a_name(self):
+        # U+0BF0 is a number to `str.isalnum`, and no part of a Python name.
+        assert _Names().take("a\u0bf0", "weight") == "a"
+        assert _Names().take("\u0bf0", "weight") == "weight"
+
     @pytest.mark.parametrize(
         "angle, message",
         [
@@ -189,6 +201,12 @@ class TestTheCommand:
     def test_it_prints_the_source(self, tmp_path, capsys):
         path = tmp_path / "bell.qasm"
         path.write_text(SOURCES["bell"])
+        assert convert.main([str(path)]) == 0
+        assert capsys.readouterr().out == to_code(SOURCES["bell"])
+
+    def test_it_reads_a_file_with_a_byte_order_mark(self, tmp_path, capsys):
+        path = tmp_path / "bell.qasm"
+        path.write_text(SOURCES["bell"], encoding="utf-8-sig")
         assert convert.main([str(path)]) == 0
         assert capsys.readouterr().out == to_code(SOURCES["bell"])
 

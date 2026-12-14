@@ -57,6 +57,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             text = sys.stdin.read()
         else:
             text = Path(arguments.source).read_text(encoding="utf-8")
+        # Windows editors and PowerShell put a byte order mark first.
+        text = text.removeprefix("\ufeff")
         code = to_code(text, portable=not arguments.native_cphase)
     except UnicodeDecodeError:
         print(f"{arguments.source}: not a text file in UTF-8", file=sys.stderr)

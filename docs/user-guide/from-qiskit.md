@@ -85,6 +85,10 @@ run the circuit on another simulator or on a quantum computer, change the
 `provider=` argument of `Circuit`: see [Providers](providers.md) and
 [QPU and Cloud](qpu.md).
 
+A circuit of more than 25 qubits has too many outcomes to print them all, so its
+file only builds the circuit. Run it on a provider that samples, and read the
+counts with `Circuit.sample()`.
+
 ## From a Qiskit circuit
 
 Call [`to_code`][eigenkit.interop.to_code] on the circuit, in the session or the

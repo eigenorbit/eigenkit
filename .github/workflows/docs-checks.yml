@@ -83,14 +83,19 @@ jobs:
     #
     # Only for pull requests from branches of this repository. A pull request
     # from a fork gets no secrets, and Dependabot's runs see only Dependabot
-    # secrets, so both skip the job instead of failing it.
+    # secrets, so both skip the job instead of failing it. A copy of the
+    # repository skips it too: the preview site is public, and a copy must not
+    # publish its pull requests there.
     #
     # Setup: a Cloudflare Pages project named `eigenkit-docs` (Direct Upload),
     # and a GitHub environment `docs-preview` with the secret
     # `CLOUDFLARE_API_TOKEN` (an API token limited to Cloudflare Pages: Edit on
     # that account) and the variable `CLOUDFLARE_ACCOUNT_ID`.
     needs: docs
-    if: github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]'
+    if: >-
+      github.repository == 'eigenorbit/eigenkit'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write  # the comment with the link

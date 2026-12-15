@@ -34,13 +34,19 @@ on:
         type: boolean
         default: false
       runs-on:
-        description: 'Runner label.'
+        description: 'Runner label. The repository variable LINUX_RUNNER replaces
+          `ubuntu-latest` (see the `pytest` job).'
         type: string
         default: 'ubuntu-latest'
 
 jobs:
   pytest:
-    runs-on: ${{ inputs.runs-on }}
+    # A copy of this repository that tests on its own runners sets the
+    # repository variable LINUX_RUNNER to a JSON list of runner labels, in which
+    # `{0}` stands for the run id and `{1}` for the run attempt; that list then
+    # replaces `ubuntu-latest`. Without the variable the list is the one label
+    # the caller asked for.
+    runs-on: ${{ fromJSON(format(inputs.runs-on == 'ubuntu-latest' && vars.LINUX_RUNNER || '["{2}"]', github.run_id, github.run_attempt, inputs.runs-on)) }}
 
     # The steps are written for bash, and a Windows runner defaults to PowerShell.
     defaults:

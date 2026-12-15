@@ -32,7 +32,10 @@ permissions:
 jobs:
   changes:
     # `code` is false when a pull request changes only the paths the `push`
-    # trigger ignores.
+    # trigger ignores. A push is tested only in eigenorbit/eigenkit, where it
+    # gives the coverage comment its baseline: in a copy of the repository this
+    # job is skipped on a push, and the test jobs with it.
+    if: github.event_name == 'pull_request' || github.repository == 'eigenorbit/eigenkit'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: read
@@ -68,9 +71,10 @@ jobs:
 
   test-macos:
     # The full suite on Apple silicon. One Python version: the `test` matrix
-    # already covers the version spread.
+    # already covers the version spread. Only in eigenorbit/eigenkit: a copy of
+    # the repository tests on Linux.
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && github.repository == 'eigenorbit/eigenkit'
     uses: ./.github/workflows/_test.yml
     with:
       python-versions: '["3.13"]'
@@ -79,9 +83,10 @@ jobs:
 
   test-windows:
     # The full suite on Windows, which the package supports: there the
-    # `chemistry` extra leaves PySCF out. One Python version, as on macOS.
+    # `chemistry` extra leaves PySCF out. One Python version, and only in
+    # eigenorbit/eigenkit, as on macOS.
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && github.repository == 'eigenorbit/eigenkit'
     uses: ./.github/workflows/_test.yml
     with:
       python-versions: '["3.13"]'

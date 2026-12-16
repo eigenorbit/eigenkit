@@ -110,7 +110,7 @@
 | src/eigenkit/qml/\_kernels.py                          |      319 |       27 |       96 |       12 |     89% |137, 261, 273, 289-\>291, 305-306, 382, 536-\>538, 551-564, 581, 649-656, 744-\>753, 755, 803-\>808, 841, 889, 896, 926 |
 | src/eigenkit/qml/\_registry.py                         |        9 |        1 |        2 |        1 |     82% |        38 |
 | src/eigenkit/qml/\_serialization.py                    |      199 |       17 |       78 |       12 |     90% |209, 247, 259-260, 294, 354, 397, 400-401, 412, 416, 418, 420, 436, 451-452, 538 |
-| src/eigenkit/qml/qrc.py                                |      430 |        6 |      126 |        6 |     98% |217, 268, 284-\>286, 419, 428, 863, 1169 |
+| src/eigenkit/qml/qrc.py                                |      438 |        7 |      130 |        7 |     98% |217, 268, 284-\>286, 419, 428, 863, 995, 1182 |
 | src/eigenkit/qml/qsvc.py                               |       71 |        1 |       10 |        1 |     98% |       102 |
 | src/eigenkit/qml/qsvr.py                               |       49 |        1 |        4 |        1 |     96% |        93 |
 | src/eigenkit/reservoir/\_\_init\_\_.py                 |       11 |        0 |        0 |        0 |    100% |           |
@@ -150,7 +150,7 @@
 | src/eigenkit/torch/layers/minmax.py                    |       39 |        0 |       10 |        0 |    100% |           |
 | src/eigenkit/torch/layers/orthogonal\_qnn.py           |       58 |        1 |       10 |        0 |     99% |       195 |
 | src/eigenkit/torch/layers/reupload.py                  |       29 |        0 |        2 |        0 |    100% |           |
-| **TOTAL**                                              | **19158** |  **802** | **6762** |  **527** | **95%** |           |
+| **TOTAL**                                              | **19166** |  **803** | **6766** |  **528** | **95%** |           |
 
 
 ## Setup coverage badge

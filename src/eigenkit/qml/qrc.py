@@ -985,6 +985,20 @@ class QuantumReservoirRegressor(_ReservoirMixin, BaseQuantumRegressor):
         self._last_target = state.get("last_target")
 
 
+def _logistic_readout(C: float):
+    """A `LogisticRegression` of inverse strength `C`, without scikit-learn 1.10's deprecation."""
+    import sklearn
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.utils.fixes import parse_version
+
+    if parse_version(sklearn.__version__).release < (1, 10):
+        return LogisticRegression(C=C, max_iter=1000)
+    if not C > 0:
+        raise ValueError(f"C must be positive, got {C!r}.")
+    # scikit-learn 1.10 replaces `C` with its inverse, `alpha`.
+    return LogisticRegression(alpha=1.0 / C, max_iter=1000)
+
+
 @register_estimator
 class QuantumReservoirClassifier(_ReservoirMixin, BaseQuantumClassifier):
     r"""Quantum reservoir classifier: a fixed random reservoir and a logistic readout.
@@ -1149,7 +1163,6 @@ class QuantumReservoirClassifier(_ReservoirMixin, BaseQuantumClassifier):
             ValueError: If `X` is not 3-D, `washout` is negative or not smaller
                 than `n_timesteps`, or the settings of the reservoir are invalid.
         """
-        from sklearn.linear_model import LogisticRegression
         from sklearn.preprocessing import LabelEncoder
 
         X = self._check_X(X)
@@ -1158,7 +1171,7 @@ class QuantumReservoirClassifier(_ReservoirMixin, BaseQuantumClassifier):
         rows, targets = self._drop_washout(self._features(X, stream=0), np.asarray(y))
         self._label_encoder = LabelEncoder()
         encoded = self._label_encoder.fit_transform(targets.reshape(-1))
-        self._clf = LogisticRegression(C=self.C, max_iter=1000).fit(rows, encoded)
+        self._clf = _logistic_readout(self.C).fit(rows, encoded)
         self.classes_ = self._label_encoder.classes_
         self.n_features_in_ = X.shape[-1]
         self._continuation = self._end_state

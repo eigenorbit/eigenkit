@@ -1539,6 +1539,18 @@ class TestDefaultsAndDeprecations:
         expected, _ = measure_reservoir(_hidden_circuit(), Rolling(), X, np.empty(0))
         np.testing.assert_allclose(model._features(X), expected, atol=1e-12, rtol=0)
 
+    def test_a_smaller_C_regularises_the_logistic_readout_more(self, seq_one):
+        X, y = seq_one
+        labels = (y > 0).astype(int)
+
+        def weight_norm(C):
+            model = QuantumReservoirClassifier(_hidden_blocks(), C=C).fit(X, labels)
+            return np.linalg.norm(model._clf.coef_)
+
+        assert weight_norm(0.01) < weight_norm(1.0) < weight_norm(100.0)
+        with pytest.raises(ValueError, match="C"):
+            QuantumReservoirClassifier(_hidden_blocks(), C=0.0).fit(X, labels)
+
     def test_stateless_without_a_window_encodes_one_input(self, seq_one):
         X, y = seq_one
         model = QuantumReservoirRegressor(_hidden_blocks(), state_policy="stateless")

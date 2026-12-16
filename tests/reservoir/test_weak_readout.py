@@ -1128,7 +1128,7 @@ def test_the_classifier_reads_the_weak_readout():
     ).fit(REF_SERIES, labels[None])
     F_fit = with_noise(REF_FEATURES, 10**3, np.random.SeedSequence((4, 0)))
     F_predict = with_noise(REF_FEATURES, 10**3, np.random.SeedSequence((4, 1)))
-    ref = LogisticRegression(C=model.C, max_iter=1000).fit(F_fit[5:], labels[5:])
+    ref = LogisticRegression(max_iter=1000).fit(F_fit[5:], labels[5:])
     np.testing.assert_allclose(
         model.predict_proba(REF_SERIES).reshape(-1, 2),
         ref.predict_proba(F_predict),

@@ -10,6 +10,10 @@
 
 **Build quantum algorithms once. Run them anywhere.**
 
+> **Quantum Advent:** one free quantum computing lecture a day from EigenOrbit
+> Academy, until 31 December 2026.
+> [Open the calendar](https://eigenorbit.com/advent/?utm_source=github&utm_medium=readme&utm_campaign=2026-12-academy-advent)
+
 eigenkit is an open-source Python library for quantum computing by
 [EigenOrbit](https://eigenorbit.com). It separates the definition of a quantum
 algorithm from the backend that executes it. A circuit is described once as

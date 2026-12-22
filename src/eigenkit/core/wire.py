@@ -72,7 +72,7 @@ def circuit_spec_from_json(data: dict) -> CircuitSpec:
 def _coeff_to_json(coeff) -> int | float:
     # An exact Python int or float is kept as-is, so the bytes match what
     # `.eigenkit` bundles already store. Subclasses are not: `np.float64` is a
-    # `float` subclass that orjson refuses to serialize.
+    # `float` subclass that meteorjson refuses to serialize.
     if type(coeff) in (int, float):
         return coeff
     # A bool is an `Integral`, but JSON `true` is not a number and turning it

@@ -140,7 +140,7 @@ class TestObservableCoefficients:
     """Coefficients must leave the codec as plain `int` or `float`.
 
     numpy scalars are the usual source: `np.float64` subclasses `float`, so
-    it would pass straight through and orjson would then refuse it; and
+    it would pass straight through and meteorjson would then refuse it; and
     `np.int64` must stay an int, as a Python int does, not become a float.
     """
 
@@ -168,12 +168,12 @@ class TestObservableCoefficients:
         encoded = wire.observables_to_json(observables)
         assert [type(c) for c in _coeffs(encoded)] == [float, int, float]
 
-    def test_numpy_coefficients_serialize_with_orjson(self):
-        orjson = pytest.importorskip("orjson")
+    def test_numpy_coefficients_serialize_with_meteorjson(self):
+        meteorjson = pytest.importorskip("meteorjson")
         encoded = wire.observables_to_json(
             [_term(np.float64(0.25)), _term(np.int64(2)), _term(np.float32(0.5))]
         )
-        assert orjson.loads(orjson.dumps(encoded)) == encoded
+        assert meteorjson.loads(meteorjson.dumps(encoded)) == encoded
 
     @pytest.mark.parametrize(
         "coeff", [2, -0.3, 1e-12], ids=["int", "float", "tiny-float"]

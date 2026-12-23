@@ -1,4 +1,5 @@
 ---
+extras: [viz]
 packages: [undoket]
 # In its default mode IQAE reads the exact probability from the simulator.
 qpu_pointer: false
@@ -23,7 +24,7 @@ The arithmetic circuit comes from [undoket](https://github.com/eigenorbit/undoke
 language that compiles an ordinary function to a circuit. Install it next to `eigenkit`:
 
 ```bash
-pip install eigenkit undoket
+pip install "eigenkit[viz]" undoket
 ```
 
 !!! note "undoket is an experiment"
@@ -31,8 +32,8 @@ pip install eigenkit undoket
     It is not part of `eigenkit`, and it is not actively maintained. The numbers of the
     portfolio are made up.
 
-This example runs on `provider="numpy"`, the default of `IQAE`. The whole page runs in
-about five seconds. See the [IQAE chapter](../algorithms/iqae.md) for the algorithm, and
+This example runs on `provider="numpy"`, the default of `IQAE`. The figure needs
+`matplotlib`. The whole page runs in about five seconds. See the [IQAE chapter](../algorithms/iqae.md) for the algorithm, and
 the [Algorithms guide](../user-guide/algorithms.md) for the interface.
 
 ## The portfolio, and the answer we are looking for
@@ -136,6 +137,51 @@ The five qubits in between hold the bits of the loss while it is compared, and u
 returns them to \(|0\rangle\) before the circuit ends. `IQAE` would also accept an oracle
 that leaves them dirty, because every Grover step runs the oracle backwards as well.
 Algorithms that go on using the input register after the comparison need them clean.
+
+## Inside a compiled circuit
+
+The circuit of the portfolio has `100` gates, which is too many to follow in a drawing. A
+smaller program compiles to the same three steps. It adds two numbers of two bits, and
+asks whether the sum is at least `4`.
+
+```python
+from dataclasses import replace
+
+import matplotlib.pyplot as plt
+from eigenkit.core.draw_mpl import draw_mpl
+
+small = undoket.compile(
+    "fn tail(x1: u2, x2: u2) -> bit { (x1 as u3) + (x2 as u3) >= 4 }",
+    target="eigenkit",
+)
+spec = small.circuit.build()
+steps = {"add": spec.gates[:5], "compare": spec.gates[5:6], "undo": spec.gates[6:]}
+names = ["x1, high bit", "x1, low bit", "x2, high bit", "x2, low bit", "carry", "result"]
+
+fig, axes = plt.subplots(1, 3, figsize=(10, 3.2), width_ratios=(8, 2.05, 8))
+for ax, (step, gates) in zip(axes, steps.items()):
+    draw_mpl(replace(spec, gates=gates), style="eigen", ax=ax)
+    ax.set_title(step)
+for qubit, name in enumerate(names):
+    axes[0].text(-1.3, qubit, name, ha="right", va="center")
+plt.show()
+```
+
+![The compiled circuit in three steps: add, compare and undo (light theme)](iqae_tail_risk_files/compiled_circuit_light.png){ .theme-image-light }
+![The compiled circuit in three steps: add, compare and undo (dark theme)](iqae_tail_risk_files/compiled_circuit_dark.png){ .theme-image-dark }
+
+A gate flips the qubit with the circled plus when all the qubits with a dot are \(1\).
+
+| Step | Gates | What they do |
+|---|---|---|
+| add | 1 to 3 | Add the low bit of `x2` to `x1`. If both bits of `x1` are already \(1\), the carry goes to qubit `4`. |
+| add | 4 and 5 | Add the high bit of `x2`, which is worth `2`, in the same way. Qubits `4`, `0` and `1` now hold the three bits of the sum. |
+| compare | 6 | A sum of at least `4` is one whose highest bit is \(1\), so one gate copies qubit `4` to the result. |
+| undo | 7 to 11 | Repeat the first five gates in reverse order. `x1` has its old value again, and qubit `4` is back in \(\lvert 0\rangle\). |
+
+Only the result is left. The circuit of the portfolio has the same shape: `37` gates add
+up the loss, `26` compare it with the limit, and the first `37` come back in reverse
+order.
 
 ## Check both oracles
 

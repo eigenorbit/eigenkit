@@ -978,6 +978,101 @@ class AmplitudeEncoding:
 
 
 @dataclass
+class DickeState:
+    r"""Prepare the Dicke state \(|D^n_k\rangle\), the equal superposition of all the
+    basis states of \(n\) qubits with exactly \(k\) ones:
+
+    \[
+    |D^n_k\rangle = \binom{n}{k}^{-1/2} \sum_{|x| = k} |x\rangle
+    \]
+
+    With `k=1` it is the W state. The circuit is the deterministic one of Bärtschi
+    and Eidenbenz (arXiv:1904.07358). It uses \(O(kn)\) gates, all of them `X`, `RY`,
+    `CRY` or `CNOT`, and no ancilla qubits, so it runs on every backend.
+
+    The block prepares the state from \(|0 \cdots 0\rangle\), so it goes first in the
+    list of blocks. It acts on the qubits `0` to `n_qubits - 1`, and it takes no
+    weights and no inputs.
+
+    Args:
+        n_qubits: The number of qubits \(n\) of the state. It must be positive.
+        k: The number of ones \(k\) in every basis state of the superposition. It
+            must be between `0` and `n_qubits`. At either end the state is a single
+            basis state.
+
+    Example:
+        ```python
+        import numpy as np
+        from eigenkit import Circuit
+        from eigenkit.core.blocks import DickeState
+
+        circuit = Circuit([DickeState(n_qubits=3, k=1)], provider="numpy")
+        print(np.round(circuit.probabilities([]), 4))
+        # [0.     0.3333 0.3333 0.     0.3333 0.     0.     0.    ]
+        ```
+    """
+
+    n_qubits: int
+    k: int
+
+    def __post_init__(self) -> None:
+        if self.n_qubits <= 0:
+            raise ValueError(f"n_qubits must be positive, got {self.n_qubits}")
+        if not 0 <= self.k <= self.n_qubits:
+            raise ValueError(
+                f"k must be between 0 and n_qubits={self.n_qubits}, got {self.k}"
+            )
+
+    def required_qubits(self) -> int:
+        """Return `n_qubits`, the number of qubits of the state."""
+        return self.n_qubits
+
+    def build(self, n_qubits: int) -> IRFragment:
+        """Build the gates of this block for a circuit with `n_qubits` qubits.
+
+        Args:
+            n_qubits (int): The number of qubits of the circuit being assembled, which
+                is the number of qubits of the widest block in the list.
+
+        Returns:
+            The gates of the block, as an `IRFragment`. Its weight and input indices
+                start at `0`, and they are shifted when the blocks are combined into a
+                circuit.
+        """
+        if n_qubits < self.n_qubits:
+            raise ValueError(
+                f"DickeState needs {self.n_qubits} qubits, circuit has {n_qubits}"
+            )
+        qb = CircuitBuilder(n_qubits=n_qubits)
+        _build_dicke(qb, self.n_qubits, self.k)
+        spec = qb.build()
+        return IRFragment(gates=spec.gates, n_weights=0, n_inputs=0)
+
+    def to_dict(self) -> dict:
+        """Return a description of this block that can be saved as JSON.
+
+        When a saved model is loaded, the `type` key selects the block class whose
+        `from_dict()` rebuilds the block.
+
+        Returns:
+            The fields of the block, and its `type`.
+        """
+        return {"type": "DickeState", "n_qubits": self.n_qubits, "k": self.k}
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "DickeState":
+        """Rebuild a block from the output of `to_dict()`.
+
+        Args:
+            d (dict): A dictionary returned by `to_dict()`.
+
+        Returns:
+            The rebuilt `DickeState`.
+        """
+        return cls(n_qubits=d["n_qubits"], k=d["k"])
+
+
+@dataclass
 class S0:
     r"""Reflection about the all-zero state \(|0 \cdots 0\rangle\), built as
     \(X^{\otimes n} \to \mathrm{MCZ} \to X^{\otimes n}\).
@@ -2391,6 +2486,29 @@ class HamiltonianQPEBlock:
             order=d.get("order", 1),
             inverse=d.get("inverse", False),
         )
+
+
+def _build_dicke(qb: CircuitBuilder, n: int, k: int) -> None:
+    """Build the Dicke state with k ones in-place on qubits 0..n-1, from |0...0>."""
+    for q in range(n - k, n):
+        qb.x(q)
+    if k in (0, n):
+        return
+    # One split-and-cyclic-shift unitary per m (arXiv:1904.07358, Section 2.2)
+    for m in range(n, 1, -1):
+        last = m - 1
+        for j in range(1, min(k, last) + 1):
+            target = last - j
+            angle = 2.0 * math.acos(math.sqrt(j / m))
+            qb.cnot(target, last)
+            if j == 1:
+                qb.cry(angle, control=last, target=target)
+            else:
+                # RY(angle) on target, controlled by last and target + 1
+                for control, sign in ((last, -1), (target + 1, 1)) * 2:
+                    qb.cnot(control, target)
+                    qb.ry(sign * angle / 4, target)
+            qb.cnot(target, last)
 
 
 def _build_qft(qb: CircuitBuilder, n: int) -> None:

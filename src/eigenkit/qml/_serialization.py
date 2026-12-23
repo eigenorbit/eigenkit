@@ -26,6 +26,7 @@ from eigenkit.core.blocks import (
     BasicVariational,
     ControlledUnitaryBlock,
     CustomBlock,
+    DickeState,
     ExponentialEncoding,
     Grover,
     HamiltonianQPEBlock,
@@ -176,6 +177,7 @@ _BLOCK_TYPES = _BlockTypes(
         "Reuploading": Reuploading,
         # QAE / QPE blocks
         "AmplitudeEncoding": AmplitudeEncoding,
+        "DickeState": DickeState,
         "S0": S0,
         "QubitUnitary": QubitUnitary,
         "KrausChannel": KrausChannel,

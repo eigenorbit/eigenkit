@@ -186,6 +186,9 @@ prepares.
 `alpha` is the probability that the interval is allowed to miss the true value,
 and `n_qubits` is the number of qubits of the oracle, including the ancilla.
 
+The example [Tail risk with IQAE](../examples/iqae-tail-risk.md) builds an oracle that
+evaluates a function of its inputs, instead of loading the answer.
+
 Set `random_state` whenever a run must be repeatable, because the shot noise is
 seeded from it.
 

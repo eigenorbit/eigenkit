@@ -10,7 +10,8 @@ runs in Google Colab or any fresh kernel:
 
   an "Open in Colab" badge for the notebook on `main`
   `%pip install "eigenkit[...]"` with the extras the page lists in its front
-  matter (`extras: [torch, viz]`); a page with none installs plain `eigenkit`
+  matter (`extras: [torch, viz]`); a page with none installs plain `eigenkit`.
+  Packages that are not part of `eigenkit` go into `packages: [undoket]`
 
 The page follows:
 
@@ -72,6 +73,7 @@ COLAB_BADGE = "https://colab.research.google.com/assets/colab-badge.svg"
 
 FENCE = re.compile(r"^```(\w*)\s*$")
 EXTRAS = re.compile(r"^extras:\s*\[([\w\s,-]*)\]\s*$")
+PACKAGES = re.compile(r"^packages:\s*\[([\w\s,.-]*)\]\s*$")
 QPU_POINTER_KEY = re.compile(r"^qpu_pointer:\s*(true|false)\s*$")
 ADMONITION = re.compile(r'^!!!\s+(\w+)(?:\s+"(.*)")?\s*$')
 LINK = re.compile(r"(!?)\[([^\]]*)\]\(([^)\s]+)\)")
@@ -193,22 +195,24 @@ def convert_prose(lines):
 def split_front_matter(lines, path):
     """Separate a page's YAML front matter from its body.
 
-    Two keys are read: `extras`, as a flow list on one line, and `qpu_pointer`,
-    as `true` or `false`. The generator is standard library only, so it parses
-    those shapes and rejects any other line for either key rather than guess.
+    Three keys are read: `extras` and `packages`, as flow lists on one line, and
+    `qpu_pointer`, as `true` or `false`. The generator is standard library only,
+    so it parses those shapes and rejects any other line for a key rather than
+    guess.
 
     Args:
         lines (list): The page's lines.
         path (str): The page, for the error message.
 
     Returns:
-        The list of extras, whether the notebook gets `QPU_POINTER`, and the
-        body lines after the front matter.
+        The list of extras, the list of other packages, whether the notebook gets
+        `QPU_POINTER`, and the body lines after the front matter.
     """
     if not lines or lines[0] != "---":
-        return [], True, lines
+        return [], [], True, lines
     end = lines.index("---", 1)
     extras = []
+    packages = []
     qpu_pointer = True
     for line in lines[1:end]:
         if line.startswith("extras:"):
@@ -216,12 +220,17 @@ def split_front_matter(lines, path):
             if not match:
                 sys.exit("%s: write extras as a list, e.g. extras: [torch, viz]" % path)
             extras = [name.strip() for name in match.group(1).split(",") if name.strip()]
+        elif line.startswith("packages:"):
+            match = PACKAGES.match(line)
+            if not match:
+                sys.exit("%s: write packages as a list, e.g. packages: [undoket]" % path)
+            packages = [n.strip() for n in match.group(1).split(",") if n.strip()]
         elif line.startswith("qpu_pointer:"):
             match = QPU_POINTER_KEY.match(line)
             if not match:
                 sys.exit("%s: write qpu_pointer: true or qpu_pointer: false" % path)
             qpu_pointer = match.group(1) == "true"
-    return extras, qpu_pointer, lines[end + 1 :]
+    return extras, packages, qpu_pointer, lines[end + 1 :]
 
 
 def cell(kind, source, index, slug):
@@ -264,17 +273,18 @@ def build(path):
     """
     slug = os.path.basename(path)[: -len(".md")]
     lines = io.open(path, encoding="utf-8").read().split("\n")
-    extras, qpu_pointer, lines = split_front_matter(lines, path)
+    extras, packages, qpu_pointer, lines = split_front_matter(lines, path)
 
     # No generated-from banner. That the page is the source of truth is written
     # down in this module's docstring; a cell repeating it inside the artefact
     # is one that people delete by hand, and `--check` would then report an
     # extra cell where there is no real difference.
     package = '"eigenkit[%s]"' % ",".join(extras) if extras else "eigenkit"
+    install = " ".join([package] + packages)
     url = "%s%s/%s.ipynb" % (COLAB_URL, NOTEBOOK_DIR, slug)
     cells = [
         cell("markdown", "[![Open in Colab](%s)](%s)" % (COLAB_BADGE, url), 0, slug),
-        cell("code", "%%pip install -q %s" % package, 1, slug),
+        cell("code", "%%pip install -q %s" % install, 1, slug),
     ]
     prose = []
     last_was_code = False

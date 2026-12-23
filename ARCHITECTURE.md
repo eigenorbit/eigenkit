@@ -330,7 +330,8 @@ Reusable circuit patterns that emit IR fragments. Read in this order:
 7. `AmplitudeEncoding`, `S0`, `QubitUnitary`, `Grover`,
    `ControlledUnitaryBlock`, `QFTBlock`, `QPEBlock`, `TrotterBlock`,
    `HamiltonianQPEBlock` — the state-preparation, oracle, QFT/QPE and
-   Hamiltonian-simulation blocks that HHL and IQAE build on.
+   Hamiltonian-simulation blocks that HHL and IQAE build on. `DickeState`
+   prepares the equal superposition of the bitstrings with `k` ones.
 8. `_relocate_parameter` and `assemble` — the assembler. **This is the
    most important function in this file.** It walks blocks in order,
    collects gates, and offsets local `WeightRef`/`InputRef` indices into

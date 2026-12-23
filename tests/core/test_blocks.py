@@ -14,6 +14,7 @@ from eigenkit.core.blocks import (
     BasicVariational,
     Block,
     CustomBlock,
+    DickeState,
     ExponentialEncoding,
     Grover,
     PauliEncoding,
@@ -459,6 +460,47 @@ class TestAmplitudeEncoding:
         assert gate.name == "AmplitudeEncoding"
         recovered = _data_to_array(gate.data[0])
         np.testing.assert_allclose(recovered.real, amps, atol=1e-14)
+
+
+# ---- DickeState ----
+
+
+class TestDickeState:
+    @pytest.mark.parametrize(
+        "n, k", [(1, 0), (1, 1), (2, 1), (4, 0), (4, 4), (5, 1), (5, 3), (6, 5), (7, 3)]
+    )
+    def test_every_state_with_k_ones_has_the_same_amplitude(self, n, k):
+        state = Circuit(assemble([DickeState(n, k)]), provider="numpy").statevector([])
+        ones = np.array([bin(i).count("1") for i in range(2**n)])
+        expected = np.where(ones == k, 1 / math.sqrt(math.comb(n, k)), 0.0)
+        np.testing.assert_allclose(state, expected, atol=1e-12)
+
+    def test_leaves_the_qubits_above_its_own_unchanged(self):
+        spec = assemble([DickeState(2, 1), CustomBlock(3, (), 0, 0)])
+        state = Circuit(spec, provider="numpy").statevector([])
+        expected = np.zeros(8)
+        expected[[0b010, 0b100]] = math.sqrt(0.5)
+        np.testing.assert_allclose(state, expected, atol=1e-12)
+
+    @pytest.mark.parametrize("k", [-1, 4])
+    def test_rejects_a_k_outside_the_register(self, k):
+        with pytest.raises(ValueError, match="k must be between 0 and n_qubits=3"):
+            DickeState(n_qubits=3, k=k)
+
+    def test_rejects_zero_n_qubits(self):
+        with pytest.raises(ValueError, match="n_qubits must be positive"):
+            DickeState(n_qubits=0, k=0)
+
+    def test_too_few_qubits_raises(self):
+        with pytest.raises(ValueError, match="needs 3 qubits"):
+            DickeState(n_qubits=3, k=1).build(n_qubits=2)
+
+    def test_a_saved_block_loads_as_the_same_block(self):
+        pytest.importorskip("sklearn")
+        from eigenkit.qml._serialization import _block_from_dict, _block_to_dict
+
+        block = DickeState(n_qubits=4, k=2)
+        assert _block_from_dict(_block_to_dict(block)) == block
 
 
 # ---- S0 ----

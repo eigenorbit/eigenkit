@@ -388,6 +388,9 @@ These papers are used across several pages.
 - **Data re-uploading.** A. Pérez-Salinas et al., *Data re-uploading for a universal
   quantum classifier* (2020), [arXiv:1907.02085](https://arxiv.org/abs/1907.02085). This
   paper is the basis of the `Reupload` layer.
+- **Dicke states.** A. Bärtschi, S. Eidenbenz, *Deterministic Preparation of Dicke
+  States* (2019), [arXiv:1904.07358](https://arxiv.org/abs/1904.07358). It gives the
+  circuit that the `DickeState` block builds.
 - **Gradients by parameter shift.** K. Mitarai et al., *Quantum circuit learning* (2018),
   [arXiv:1803.00745](https://arxiv.org/abs/1803.00745); M. Schuld et al., *Evaluating
   analytic gradients on quantum hardware* (2019),

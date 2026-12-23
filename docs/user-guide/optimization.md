@@ -163,6 +163,32 @@ One limitation: `qaoa_ansatz` expects an `Observable`, which is the type that
 and `Z` helpers, although `Circuit(observables=...)` does. Passing one raises an
 `AttributeError` about `terms`.
 
+## Keeping the number of ones fixed
+
+Some problems allow only the bitstrings with exactly \(k\) ones, such as choosing
+\(k\) items out of \(n\). The `DickeState` block prepares the equal superposition of
+these bitstrings, and a mixer of `RXX` and `RYY` rotations with the same angle moves
+probability between them and never outside them:
+
+```python
+import numpy as np
+from eigenkit import CircuitBuilder
+from eigenkit.core.blocks import DickeState
+
+mixer = CircuitBuilder(n_qubits=4)
+beta = mixer.add_weights(1)[0]
+for q in range(4):
+    mixer.rxx(beta, q, (q + 1) % 4).ryy(beta, q, (q + 1) % 4)
+
+circuit = Circuit([DickeState(n_qubits=4, k=2), mixer], provider="numpy")
+probabilities = circuit.probabilities([0.7])
+ones = np.array([bin(i).count("1") for i in range(16)])
+print(round(float(probabilities[ones == 2].sum()), 6))  # 1.0
+```
+
+`QAOA` and `qaoa_ansatz` do not take a mixer or a starting state, so the cost layers
+of such a circuit are yours to add.
+
 ## API reference
 
 ::: eigenkit.optimization

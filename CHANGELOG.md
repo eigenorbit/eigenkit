@@ -2,6 +2,105 @@
 
 <!-- version list -->
 
+## v1.5.0 (2026-12-23)
+
+### Features
+
+- **backends**: Run CPHASE on Braket and IQM
+  ([#114](https://github.com/eigenorbit/eigenkit/pull/114),
+  [`5aa53d9`](https://github.com/eigenorbit/eigenkit/commit/5aa53d9048238acbb5e7a0fb05c98f46643f7884))
+
+- **blocks**: Add a Dicke state preparation block
+  ([#131](https://github.com/eigenorbit/eigenkit/pull/131),
+  [`a0aface`](https://github.com/eigenorbit/eigenkit/commit/a0afacef203de58d01d682ded4864f9ca91b13a0))
+
+- **builder**: Add derived gates, measure, reset, barrier, unitary
+  ([#105](https://github.com/eigenorbit/eigenkit/pull/105),
+  [`0ff8663`](https://github.com/eigenorbit/eigenkit/commit/0ff8663ede40ccac0569b38fc8a906b5ec455f43))
+
+- **interop**: Read OpenQASM 2.0 circuits ([#107](https://github.com/eigenorbit/eigenkit/pull/107),
+  [`042663b`](https://github.com/eigenorbit/eigenkit/commit/042663becd0031c132051c3d90db1d49b95a05ac))
+
+- **interop**: Read Qiskit circuits ([#110](https://github.com/eigenorbit/eigenkit/pull/110),
+  [`110adad`](https://github.com/eigenorbit/eigenkit/commit/110adad659966d8096447b7abfb84cccce39cdca))
+
+- **interop**: Write a converted circuit as eigenkit source
+  ([#112](https://github.com/eigenorbit/eigenkit/pull/112),
+  [`616bf1e`](https://github.com/eigenorbit/eigenkit/commit/616bf1edd93679a1ac9161c591bc7bffcb6f1cda))
+
+- **tensorcircuit**: Run every gate except AmplitudeEncoding
+  ([#98](https://github.com/eigenorbit/eigenkit/pull/98),
+  [`147bd2a`](https://github.com/eigenorbit/eigenkit/commit/147bd2a7989f2a0d1669ae2e0570597389fa9444))
+
+### Bug Fixes
+
+- **benchmark**: Load joblib checkpoints only with trusted=True
+  ([#97](https://github.com/eigenorbit/eigenkit/pull/97),
+  [`98f6dbe`](https://github.com/eigenorbit/eigenkit/commit/98f6dbea8d1d26d3018a1a24cdfe930ae76f5464))
+
+- **deps**: Replace the vulnerable orjson in the lockfile with meteorjson
+  ([#123](https://github.com/eigenorbit/eigenkit/pull/123),
+  [`c3dabde`](https://github.com/eigenorbit/eigenkit/commit/c3dabde4ec80680854bddc9cef49e63c31b8412a))
+
+- **deps**: Require eigenorbit-router-client 0.4.1 in the router extra
+  ([#113](https://github.com/eigenorbit/eigenkit/pull/113),
+  [`e806a2f`](https://github.com/eigenorbit/eigenkit/commit/e806a2f62e3de54cf3bc39023c6a42d86fae7e76))
+
+- **qml**: Fit the reservoir classifier without the scikit-learn 1.10 deprecation warning
+  ([#121](https://github.com/eigenorbit/eigenkit/pull/121),
+  [`d8acd6b`](https://github.com/eigenorbit/eigenkit/commit/d8acd6b1cc97a3790929956b9a1b4dadbc593403))
+
+- **torch**: Weight epoch losses by batch size
+  ([#109](https://github.com/eigenorbit/eigenkit/pull/109),
+  [`8a0d4e6`](https://github.com/eigenorbit/eigenkit/commit/8a0d4e6156bdb703e4fb9f10ce2d7e964fca25d2))
+
+### Performance Improvements
+
+- **numpy**: Avoid the slow large product of Accelerate on big states
+  ([#104](https://github.com/eigenorbit/eigenkit/pull/104),
+  [`29ca00e`](https://github.com/eigenorbit/eigenkit/commit/29ca00ec136b02cd131f3ff861fdb2219891db08))
+
+### Documentation
+
+- **qpu**: Describe EigenOrbit Router and point notebooks to it
+  ([#108](https://github.com/eigenorbit/eigenkit/pull/108),
+  [`c8e2c2f`](https://github.com/eigenorbit/eigenkit/commit/c8e2c2f26d7b38e471c80c60caaa9c15e9ce0d50))
+
+- **reservoir**: Cite Mujal et al. and Franceschetto et al.
+  ([#103](https://github.com/eigenorbit/eigenkit/pull/103),
+  [`9959f5e`](https://github.com/eigenorbit/eigenkit/commit/9959f5ee69ef502c153a8bc86937395dcd3b548c))
+
+### Continuous Integration
+
+- Let a copy of the repository test on its own runners
+  ([#116](https://github.com/eigenorbit/eigenkit/pull/116),
+  [`36176f3`](https://github.com/eigenorbit/eigenkit/commit/36176f36c003ded3b9ff35ca70f0e8560fa0c919))
+
+- **release**: List the candidates' changes in a full release's notes
+  ([#94](https://github.com/eigenorbit/eigenkit/pull/94),
+  [`b4ae800`](https://github.com/eigenorbit/eigenkit/commit/b4ae8004943afe96d768d5bddfecaa63b6f11919))
+
+### Testing
+
+- **reservoir**: Skip the hosted-series test without reference data
+  ([#99](https://github.com/eigenorbit/eigenkit/pull/99),
+  [`11d9d30`](https://github.com/eigenorbit/eigenkit/commit/11d9d30f8981c54e6191fa508f21145fb47fffec))
+
+### Chores
+
+- **deps**: Bump cirq-core, ruff, import-linter, tqdm, mkdocs-material and two actions
+  ([#132](https://github.com/eigenorbit/eigenkit/pull/132),
+  [`eaead8f`](https://github.com/eigenorbit/eigenkit/commit/eaead8f4b3130067841d802114732b675a213e4d))
+
+- **deps**: Bump filelock from 4.2.6 to 4.3.0
+  ([#95](https://github.com/eigenorbit/eigenkit/pull/95),
+  [`3654c0d`](https://github.com/eigenorbit/eigenkit/commit/3654c0d1a269d447b1fd103a59510478f5971ece))
+
+- **deps**: Bump numpy, perceval-quandela and eigenorbit-router-client
+  ([#106](https://github.com/eigenorbit/eigenkit/pull/106),
+  [`429572f`](https://github.com/eigenorbit/eigenkit/commit/429572f23e4c2b91ef5f7c43716d35d13571b4b5))
+
+
 ## v1.4.0 (2026-12-02)
 
 ### Features

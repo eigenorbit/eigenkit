@@ -174,6 +174,7 @@ nav:
       - MaxCut with QAOA: examples/qaoa-max-cut.md
       - Ground-State Energy with VQE: examples/vqe-fermi-hubbard.md
       - Linear Systems with HHL: examples/hhl-honest.md
+      - Tail Risk with IQAE: examples/iqae-tail-risk.md
 
 markdown_extensions:
   - admonition

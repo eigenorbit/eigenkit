@@ -74,7 +74,8 @@ and issues a warning. `epsilon` must be in \((0, \pi/8)\).
 
 The details of the interface are in the [API reference](../api/algorithms.md). The
 same idea also appears in `PortfolioRiskEstimator`, where the ancilla marks a tail
-loss. The papers are listed in [References](references.md#iqae-amplitude-estimation).
+loss. The example [Tail risk with IQAE](../examples/iqae-tail-risk.md) compares an oracle
+that loads the answer with one that computes it. The papers are listed in [References](references.md#iqae-amplitude-estimation).
 
 The EigenOrbit Library measures
 [amplitude estimation against Monte Carlo](https://eigenorbit.com/library/comparisons/qae-vs-monte-carlo/)
